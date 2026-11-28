@@ -106,7 +106,7 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     const quest = [{ kind: 'res', res: rs.id, n: Math.round((8 + Math.floor(r() * 8)) * 100 / rs.value * 2) }, { kind: 'gold', n: 3000 + Math.floor(r() * 5) * 500 }, { kind: 'level', n: 4 + Math.floor(r() * 4) }, { kind: 'army', n: 8000 + Math.floor(r() * 8) * 2000 }][k];
     place({ type: 'site', site: 'quest', seen: [], quest, reward: { gold: [4000, 0, 3000, 6000][k], art: k === 1 || k === 2, xp: 1500 } });
   }
-  for (let i = 0; i < Math.round(2 * K); i++) place({ type: 'site', site: 'areszt', seen: [], prisoner: { fid: FACTIONS[Math.floor(r() * FACTIONS.length)].id, lid: Math.floor(r() * 6) } });
+  for (let i = 0; i < Math.round(2 * K); i++) place({ type: 'site', site: 'areszt', seen: [], prisoner: (f => ({ fid: f.id, lid: Math.floor(r() * f.leaders.length) }))(FACTIONS[Math.floor(r() * FACTIONS.length)]) });
   { const [gx, gy] = free.pop(); G.grail = { x: gx, y: gy, found: false }; } // zakopany skarb (pole bez obiektu)
   for (const [site, n] of [['silownia', 2], ['kurs', 2], ['rowery', 3], ['dotacje', 2], ['sondaz', 2]]) for (let i = 0; i < n; i++) place({ type: 'site', site, seen: [] });
   for (let i = 0; i < Math.round(10 * K); i++) { const o = place({ type: 'chest', amount: 1000 + Math.floor(r() * 6) * 200 }); o.guard = guard(o.x, o.y, 1.1); }
@@ -146,6 +146,7 @@ function flood(G, sx, sy) {
   return seen;
 }
 
+export const MAXH = 3; // limit bohaterów jednego gracza (tawerna, areszt)
 export function spawnHero(G, p, town, army = [], lid = 0, fid = p.fid) {
   const f = FMAP[fid];
   const h = { id: G.nextId++, owner: p.id, fid, lid, name: f.leaders[lid].name, x: town.x, y: town.y, army, att: 1, def: 1, level: 1, xp: 0, skills: { [SKILLS[(lid * 5 + fid.length * 3) % SKILLS.length].id]: 1 }, machines: {}, spells: [], mana: 20, maxMana: 20, power: 1, luck: 0, morale: 0, spd: 0, arts: [] };
@@ -512,13 +513,13 @@ export async function interact(G, h, th) {
     }
     if (o.site === 'areszt' && !o.freed) {
       const mine = G.heroes.filter(x => x.owner === p.id).length, spot = D8.map(([dx, dy]) => [o.x + dx, o.y + dy]).find(([x, y]) => passable(G, x, y) && !thingAt(G, x, y));
-      if (mine < 4 && spot) {
+      if (mine < MAXH && spot) {
         o.freed = true; const pr = o.prisoner, nh = spawnHero(G, p, { x: spot[0], y: spot[1], garrison: [], built: {} }, [{ uid: FMAP[pr.fid].units[0].id, count: 12 }], pr.lid, pr.fid);
         gainXp(G, nh, 6000);
         if (p.human) await G.hooks.info?.(S.name, `${nh.name} wychodzi z aresztu („wszystko zostało wyjaśnione”) i dołącza do ciebie na poziomie ${nh.level}.`);
         return false;
       }
-      if (p.human) msg(G, 'Areszt: nie masz już miejsca na kolejnego bohatera.'); return false;
+      if (p.human) msg(G, mine >= MAXH ? `Areszt: masz już ${MAXH} bohaterów — więcej partia nie utrzyma. Wróć, gdy ktoś odejdzie.` : 'Areszt: wokół celi nie ma wolnego miejsca — odsuń bohaterów.'); return false;
     }
     if (o.site === 'obelisk' && !(p.obelisks ||= []).includes(o.id)) { p.obelisks.push(o.id); got = `mapa skarbu odsłonięta w ${p.obelisks.length}/6`; if (p.human) G.hooks.puzzle?.(); }
     if (o.site === 'dotacje' && !o.taken) { o.taken = true; p.gold += 800; p.res.beton += 3; got = '+800 zł i 3 🧱'; }
@@ -596,7 +597,7 @@ export async function aiTurn(G, p, onStep) {
           : o.type === 'res' ? o.amount * RESN[o.res].value
           : o.type === 'art' ? 2500
           : o.type === 'bank' ? o.gold * 1.5
-          : o.type === 'site' && o.site === 'areszt' ? (o.freed || G.heroes.filter(x => x.owner === p.id).length >= 3 ? 0 : 4000)
+          : o.type === 'site' && o.site === 'areszt' ? (o.freed || G.heroes.filter(x => x.owner === p.id).length >= MAXH ? 0 : 4000)
           : o.type === 'site' && o.site === 'quest' ? (o.done || !(o.quest.kind === 'level' ? h.level >= o.quest.n : o.quest.kind === 'army' ? my >= o.quest.n : o.quest.kind === 'gold' ? p.gold >= o.quest.n + 3000 : (p.res[o.quest.res] || 0) >= o.quest.n) ? 0 : o.reward.gold + 2000)
           : o.type === 'site' ? ({ silownia: 1500, kurs: 1500, sondaz: 1200, rowery: 0, dotacje: o.taken ? 0 : 1600 }[o.site] * (o.seen.includes(h.id) && o.site !== 'dotacje' ? 0 : 1))
           : o.type === 'monster' ? armyValue(o.guard.army) * 0.4

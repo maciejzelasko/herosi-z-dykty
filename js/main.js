@@ -4,7 +4,7 @@ import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js'
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
-import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal } from './map.js';
+import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal } from './map.js';
 import { testBalansu } from './balance.js';
 
 const $ = s => document.querySelector(s);
@@ -101,7 +101,6 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 // ---------- menu i odprawa ----------
 let chosen = 'kod', chosenLid = 0, opp = 2, diff = 'normalny', msize = 'srednia', goal = 'podboj';
-const MAXH = 4; // limit bohaterów gracza
 function menu() {
   screen = 'menu'; G = null; renderHud();
   const cards = FACTIONS.map(f => `<button class="fcard ${f.id === chosen ? 'sel' : ''}" data-a="f:${f.id}" style="border-color:${f.color}">
@@ -283,6 +282,7 @@ function renderHud() {
   const hud = $('#hud'), on = screen === 'map' && G;
   mini.style.display = on ? '' : 'none';
   for (const id of ['#bHero', '#bTown', '#bEnd', '#bKing', '#bSave']) $(id).style.display = on ? '' : 'none';
+  const side = $('#side'), was = side.style.display; side.style.display = on ? '' : 'none'; if (was !== side.style.display) layout();
   if (!on) { hud.innerHTML = screen === 'battle' && BT ? `<b>Bitwa</b> runda ${BT.b.round}` : '<b>Herosi z Dykty</b>'; return; }
   const p = G.players[0], f = FMAP[p.fid];
   const ri = resIncome(G, p);
@@ -293,14 +293,29 @@ function renderHud() {
 function armyHTML(army, size = 36) {
   return army.map(a => `<div class="stack" title="${esc(UNITS[a.uid].name)}">${iconHTML(unitSprite(UNITS[a.uid], false, 2), size)}<span class="n">${a.count}</span></div>`).join('') || '<span class="muted">pusto</span>';
 }
+// panel boczny jak w Heroes: bohaterowie (pasek ruchu i many) i miasta; klik = wybierz/pokaż, podwójny klik w miasto = wejdź
+function renderSide() {
+  const side = $('#side'); if (screen !== 'map' || !G) return;
+  const hs = G.heroes.filter(h => h.owner === 0), ts = G.towns.filter(t => t.owner === 0), col = G.players[0].color;
+  const bar = (v, c) => `<i style="height:${Math.round(100 * Math.max(0, Math.min(1, v)))}%;background:${c}"></i>`;
+  side.innerHTML = `<div class="sidehd">Bohaterowie <span class="muted">${hs.length}/${MAXH}</span></div>`
+    + hs.map((h, i) => `<button class="sitem ${h === sel ? 'sel' : ''}" data-sh="${i}" title="${esc(h.name)} · poz. ${h.level} · ruch ${Math.floor(h.mp)}/${mpFull(G, h)} · mana ${h.mana || 0}/${h.maxMana || 0}">${iconHTML(heroPortrait(FMAP[h.fid], h.lid || 0), 52)}<span class="bars"><span class="bar">${bar(h.mp / mpFull(G, h), '#63c74d')}</span><span class="bar">${bar((h.mana || 0) / (h.maxMana || 1), '#0099db')}</span></span></button>`).join('')
+    + `<div class="sidehd">Miasta <span class="muted">${ts.length}</span></div>`
+    + ts.map((t, i) => `<button class="sitem town" data-st="${i}" title="${esc(t.name)} — klik: pokaż, podwójny klik: wejdź${heroInTown(G, t) ? ' · w mieście: ' + esc(heroInTown(G, t).name) : ''}">${iconHTML(townSprite(FMAP[t.fid], col, 1), 52)}<span class="tn">${esc(t.name)}</span>${t.builtToday ? '' : '<span class="dot" title="Można dziś budować"></span>'}</button>`).join('')
+    + (ts.length ? '' : '<span class="muted" style="font-size:12px">brak — zdobądź jakieś!</span>');
+  side.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => { if (busy) return; const h = hs[+b.dataset.sh]; if (h === sel) { unitCard(null, { hero: h }); return; } sel = h; plan = null; centerOn(sel); renderHud(); renderPanel(); });
+  side.querySelectorAll('[data-st]').forEach(b => { const t = ts[+b.dataset.st];
+    b.onclick = () => { cam.x = t.x * T + 16 - V.lw / 2; cam.y = t.y * T + 16 - V.lh / 2; clampCam(); dirty = true; };
+    b.ondblclick = () => { if (!busy) townScreen(t); }; });
+}
 function renderPanel() {
   const p = $('#panel');
   if (screen !== 'map' || !G) return;
   if (!sel || !G.heroes.includes(sel)) { sel = G.heroes.find(h => h.owner === 0) || null; }
   if (!sel) { p.innerHTML = '<span class="muted">Brak bohatera — najmij nowego w mieście.</span>'; return; }
   const mine = G.heroes.filter(h => h.owner === 0);
-  p.innerHTML = (mine.length > 1 ? mine.map((h, i) => `<button class="hbtn ${h === sel ? 'sel' : ''}" data-h="${i}" title="${esc(h.name)}">${iconHTML(heroPortrait(FMAP[h.fid], h.lid || 0), 34)}</button>`).join('') : '')
-    + `<div class="unitinfo" title="Karta bohatera"><b>${esc(sel.name)}</b> ℹ<br>poz. ${sel.level} · Atak ${sel.att} · Obr. ${sel.def} · 📖 ${sel.mana || 0}</div>${armyHTML(sel.army)}`;
+  renderSide();
+  p.innerHTML = `<div class="unitinfo" title="Karta bohatera"><b>${esc(sel.name)}</b> ℹ<br>poz. ${sel.level} · Atak ${sel.att} · Obr. ${sel.def} · 📖 ${sel.mana || 0}</div>${armyHTML(sel.army)}`;
   p.querySelector('.unitinfo').onclick = () => unitCard(null, { hero: sel }); p.querySelector('.unitinfo').style.cursor = 'pointer';
   p.querySelectorAll('.stack').forEach((el, i) => { el.style.cursor = 'pointer'; el.title += ' — kliknij: podziel / rozwiąż'; el.onclick = () => stackMenu(sel.army, i); });
   const sp = document.createElement('span'); sp.className = 'sep'; p.append(sp);
@@ -313,7 +328,6 @@ function renderPanel() {
     else say(pick(['Nic. Tylko kabel światłowodowy.', 'Pusto. Ktoś tu już kopał w 1989.', 'Znaleziono kapsel i stary bilet MPK.']));
     afterAction();
   });
-  p.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { sel = mine[+b.dataset.h]; plan = null; centerOn(sel); renderHud(); renderPanel(); });
 }
 
 // wejście: przeciąganie mapy i stuknięcia
@@ -650,7 +664,7 @@ function townScreen(t) {
         <button data-a="buy:${r.id}:1" ${p.gold >= MARKET[r.id][1] ? '' : 'disabled'}>Kup 1</button><button data-a="buy:${r.id}:5" ${p.gold >= 5 * MARKET[r.id][1] ? '' : 'disabled'}>×5</button></div>`).join('')}</div>`;
       if (b.id === 'tavern' && t.built.tavern) {
         const h = heroInTown(G, t), mine = G.heroes.filter(x => x.owner === t.owner), busyL = new Set(mine.filter(x => x.fid === f.id).map(x => x.lid || 0));
-        html += `<p class="quote">${esc(RUMORS[(G.day + t.id) % RUMORS.length])}</p>` + (h ? '<span class="muted">W mieście stoi bohater — wyprowadź go, żeby najmować kolejnych.</span>'
+        html += `<p class="quote">${esc(RUMORS[(G.day + t.id) % RUMORS.length])}</p>` + (h && !gateSpot(t) ? '<span class="muted">Brama zablokowana — wyprowadź bohatera, żeby najmować kolejnych.</span>'
           : mine.length >= MAXH ? `<span class="muted">Masz już ${MAXH} bohaterów. Więcej się nie zmieści w budżecie partii.</span>`
           : `<p>Najmij bohatera (${ECON.heroCost} zł, przychodzi z małym oddziałem). Bohaterów: ${mine.length}/${MAXH}.</p><div class="grid lgrid">${leaderCards(f, -1, 'hire', i => p.gold < ECON.heroCost || busyL.has(i))}</div>`);
       }
@@ -681,13 +695,15 @@ function townScreen(t) {
       if (k === 'up') { const h = heroInTown(G, t), arm = id === 'h' ? h?.army : t.garrison; if (arm) upgradeStack(G, t, arm, +a.split(':')[2]); }
       if (k === 'r1') recruit(G, t, id, 1);
       if (k === 'rm') recruit(G, t, id, 9999);
-      if (k === 'hire' && !heroInTown(G, t) && G.players[0].gold >= ECON.heroCost) { G.players[0].gold -= ECON.heroCost; sel = spawnHero(G, G.players[0], t, [{ uid: f.units[0].id, count: 10 }], +id); say(`${sel.name} wraca do gry. „Nie ma ludzi niezastąpionych, są tylko nieprzepłaceni.”`); }
+      const spot = heroInTown(G, t) ? gateSpot(t) : [t.x, t.y]; // miasto zajęte: nowy bohater staje przed bramą
+      if (k === 'hire' && spot && G.players[0].gold >= ECON.heroCost && G.heroes.filter(x => x.owner === 0).length < MAXH) { G.players[0].gold -= ECON.heroCost; sel = spawnHero(G, G.players[0], { ...t, x: spot[0], y: spot[1] }, [{ uid: f.units[0].id, count: 10 }], +id, f.id); reveal(G); say(`${sel.name} wraca do gry. „Nie ma ludzi niezastąpionych, są tylko nieprzepłaceni.”`); }
       if (k === 'close') { closeModal(); renderHud(); renderPanel(); dirty = true; resolve(); return; }
       renderHud(); renderPanel(); draw();
     };
     draw();
   });
 }
+function gateSpot(t) { for (const [dx, dy] of [[0, 1], [1, 1], [-1, 1], [1, 0], [-1, 0], [0, 2]]) { const x = t.x + dx, y = t.y + dy; if (passable(G, x, y) && !thingAt(G, x, y)) return [x, y]; } return null; }
 function unitStatsLite(u) { const m = FMAP[u.fid].mods; return { hp: Math.round(u.hp * (m.hp || 1)), att: u.att + (m.att || 0), def: u.def + (m.def || 0), spd: u.spd + (m.spd || 0) }; }
 
 // ---------- bitwa ----------

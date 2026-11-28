@@ -92,6 +92,16 @@ export const FACTIONS = [
         abilityDesc: 'Druzgocący artykuł: wszystkie wrogie oddziały tracą {pct}% życia.',
         spr: { k: 'h', build: 'thin', hair: 'gray', hairStyle: 'long', beard: 'full', glasses: 'round', top: 'tan', cloth: 'sweater', legs: 'navy', item: 'flyers', cape: 'slate' },
       },
+      {
+        name: 'Kurier Solidarności', ability: 'przyspieszenie', abilityName: 'Bibuła Ekspres', quote: '„Ulotki same się nie rozniosą. Ja je rozniosę.”',
+        abilityDesc: 'Wszyscy biegną z bibułą pod pachą: +{spd} szybkości i +{att} ataku do końca walki.',
+        spr: { k: 'h', build: 'thin', hair: 'dbrown', hairStyle: 'long', beard: 'stub', top: 'tan', cloth: 'sweater', legs: 'navy', item: 'flyers', cape: 'blue', mount: 'bike', mountC: 'red' },
+      },
+      {
+        name: 'Archiwistka z IPN', ability: 'grzmot', abilityName: 'Teczka na Biurko', quote: '„Mam tu coś o panu. Strona czterysta dwanaście.”',
+        abilityDesc: 'Teczka ląduje na najcenniejszym wrogim oddziale i zabiera mu {pct}% życia.',
+        spr: { k: 'h', build: 'woman', hair: 'gray', hairStyle: 'bun', glasses: 'round', top: 'slate', cloth: 'suit', legs: 'black', item: 'case', itemC: 'dbrown', caseLabel: 1, cape: 'dblue' },
+      },
     ],
     units: [
       U('zomo', 'Zomowiec z Pałą', 1, { d: 2, hp: 1.1, dmg: 0.8, sp: { unlimRetal: 1 }, desc: 'Tarcza, pała i odruch: oddaje każdy cios.', spr: { k: 'h', build: 'big', hat: 'helmet', hatC: 'white', top: 'slate', cloth: 'uniform', legs: 'slate', item: 'baton', shield: 1 } }),
@@ -138,6 +148,16 @@ export const FACTIONS = [
         name: 'Rzecznik Komisji', ability: 'grzmot', abilityName: 'Kara Finansowa', quote: '„Dzienna kara: milion. Albo trochę zdrowia.”',
         abilityDesc: 'Kara spada na najcenniejszy wrogi oddział i zabiera mu {pct}% życia.',
         spr: { k: 'h', hair: 'black', hairStyle: 'comb', glasses: 'sun', top: 'navy', cloth: 'suit', tie: 'yellow', legs: 'navy', item: 'mega', cape: 'dblue' },
+      },
+      {
+        name: 'Audytorka z Luksemburga', ability: 'gaszenie', abilityName: 'Kontrola Wydatków', quote: '„Ta faktura jest piękna. Szkoda, że fikcyjna.”',
+        abilityDesc: 'Audyt bez zapowiedzi: wszystkie wrogie oddziały tracą {pct}% życia.',
+        spr: { k: 'h', build: 'woman', hair: 'amber', hairStyle: 'pony', glasses: 'round', top: 'dblue', cloth: 'suit', tie: 'yellow', legs: 'navy', item: 'calc', cape: 'yellow' },
+      },
+      {
+        name: 'Stażysta z Erasmusa', ability: 'siostrzenstwo', abilityName: 'Fundusz Spójności', quote: '„Mówię w pięciu językach, ale kawy dalej nie umiem zrobić.”',
+        abilityDesc: 'Grant na odbudowę: armia odzyskuje {pct}% życia, polegli wracają do szeregu.',
+        spr: { k: 'h', build: 'thin', hair: 'rust', hairStyle: 'curly', top: 'blue', cloth: 'hoodie', legs: 'lgray', item: 'phone', cape: 'yellow', shoes: 'white' },
       },
     ],
     units: [
@@ -186,6 +206,16 @@ export const FACTIONS = [
         abilityDesc: 'Wróg traci pewność siebie: wszystkie wrogie oddziały tracą {att} ataku na {rounds} rundy.',
         spr: { k: 'h', build: 'woman', hairStyle: 'long', hair: 'black', top: 'red', cloth: 'suit', legs: 'black', item: 'mega', cape: 'red' },
       },
+      {
+        name: 'Kierowca Wozu Bojowego', ability: 'przyspieszenie', abilityName: 'Na Sygnałach', quote: '„Czerwone światło to tylko sugestia.”',
+        abilityDesc: 'Syreny wyją na całym polu: +{spd} szybkości i +{att} ataku do końca walki.',
+        spr: { k: 'h', build: 'big', hat: 'fire', hatC: 'red', beard: 'must', top: 'dred', cloth: 'uniform', legs: 'black', item: 'ext', cape: 'orange', mount: 'moto', mountC: 'red' },
+      },
+      {
+        name: 'Megafonistka Frontu', ability: 'oredzie', abilityName: 'Komunikat przez Tubę', quote: '„RAZ, RAZ! SŁYCHAĆ MNIE W OSTATNIM RZĘDZIE?”',
+        abilityDesc: 'Ryk z megafonu odpycha wrogie oddziały pod ścianę.',
+        spr: { k: 'h', build: 'woman', hair: 'red', hairStyle: 'pony', top: 'orange', vest: 1, cloth: 'track', legs: 'dred', item: 'mega', cape: 'red' },
+      },
     ],
     units: [
       U('gasniczy', 'Gaśniczy z Gaśnicą', 1, { sp: { weaken: 1 }, desc: 'Proszek ABC w oczy: wróg słabiej bije.', spr: { k: 'h', hat: 'fire', hatC: 'red', beard: 'must', top: 'dred', cloth: 'uniform', legs: 'navy', item: 'ext' } }),
@@ -232,6 +262,16 @@ export const FACTIONS = [
         name: 'Prezes Telewizji', ability: 'grzmot', abilityName: 'Pasek Grozy', quote: '„Po przerwie: dlaczego oni chcą nam zabrać wszystko?”',
         abilityDesc: 'Pasek grozy wbija się w najcenniejszy wrogi oddział i zabiera mu {pct}% życia.',
         spr: { k: 'h', build: 'fat', hair: 'black', hairStyle: 'bald', glasses: 'round', top: 'navy', cloth: 'suit', tie: 'red', legs: 'navy', item: 'phone', cape: 'orange' },
+      },
+      {
+        name: 'Skarbnik z Fundacji', ability: 'fundusze', abilityName: 'Dotacja Celowa', quote: '„Pieniądze się znalazły. Gdzie były, nie pytajmy.”',
+        abilityDesc: 'Fundacja sypie groszem: armia odzyskuje {pct}% życia, a do skarbca wpada {gold} zł.',
+        spr: { k: 'h', build: 'fat', hair: 'gray', hairStyle: 'comb', top: 'navy', cloth: 'suit', tie: 'red', badge: 'white', legs: 'navy', item: 'cash', cape: 'dred' },
+      },
+      {
+        name: 'Kapelan Kampanii', ability: 'siostrzenstwo', abilityName: 'Kropidło Wyborcze', quote: '„Pobłogosławię, ale najpierw zapiszcie się do koła.”',
+        abilityDesc: 'Poświęcenie oddziałów: armia odzyskuje {pct}% życia, polegli wracają do szeregu.',
+        spr: { k: 'h', build: 'old', hair: 'white', hairStyle: 'bald', top: 'dgray', coat: 1, tie: 'white', legs: 'slate', item: 'cup', cape: 'purple', scarf: 'red' },
       },
     ],
     units: [
@@ -280,6 +320,16 @@ export const FACTIONS = [
         abilityDesc: 'Zrzutka w internecie: armia odzyskuje {pct}% życia, a do skarbca wpada {gold} zł.',
         spr: { k: 'h', build: 'woman', hairStyle: 'curly', hair: 'purple', top: 'purple', legs: 'black', item: 'drum', itemC: 'amber', cape: 'fuchsia' },
       },
+      {
+        name: 'Prawniczka od Strajku', ability: 'gaszenie', abilityName: 'Pozew Zbiorowy', quote: '„Do zobaczenia w sądzie. W każdym sądzie.”',
+        abilityDesc: 'Pozew trafia do wszystkich naraz: wszystkie wrogie oddziały tracą {pct}% życia.',
+        spr: { k: 'h', build: 'woman', hair: 'rust', hairStyle: 'long', glasses: 'round', top: 'slate', cloth: 'suit', tie: 'red', legs: 'dgray', item: 'case', itemC: 'dbrown', cape: 'fuchsia' },
+      },
+      {
+        name: 'Raperka z Blokowiska', ability: 'grzmot', abilityName: 'Diss na Żywo', quote: '„Mikrofon jest mój, a twoja kariera już nie.”',
+        abilityDesc: 'Bezlitosna zwrotka trafia w najcenniejszy wrogi oddział i zabiera mu {pct}% życia.',
+        spr: { k: 'h', build: 'woman', hair: 'pink', hairStyle: 'mohawk', hat: 'beanie', hatC: 'fuchsia', top: 'purple', cloth: 'hoodie', legs: 'dgray', item: 'mega', cape: 'fuchsia', shoes: 'white' },
+      },
     ],
     units: [
       U('aktyw', 'Aktywistka z Transparentem', 1, { sp: { unlimRetal: 1 }, desc: 'Nie odpuszcza: oddaje każdy cios.', spr: { k: 'h', build: 'woman', hairStyle: 'mohawk', hair: 'purple', hairC: 'pink', top: 'black', cloth: 'hoodie', legs: 'navy', item: 'sign', itemC: 'fuchsia' } }),
@@ -326,6 +376,16 @@ export const FACTIONS = [
         name: 'Kierowca Kampera Prawdy', ability: 'przyspieszenie', abilityName: 'Ucieczka przed 5G', quote: '„Gazu! Nadajnik nas namierzył!”',
         abilityDesc: 'Wszyscy uciekają przed zasięgiem: +{spd} szybkości i +{att} ataku do końca walki.',
         spr: { k: 'h', hat: 'foil', hair: 'dbrown', beard: 'must', glasses: 'sun', top: 'white', legs: 'slate', mount: 'moto', mountC: 'cyan', cape: 'cyan' },
+      },
+      {
+        name: 'Kapitan Antyszczepionkowy', ability: 'okopy', abilityName: 'Bunkier pod Działką', quote: '„Mam zapasy na trzy apokalipsy i jedną inflację.”',
+        abilityDesc: 'Wszyscy chowają się w bunkrze: +{def} obrony na {rounds} rundy.',
+        spr: { k: 'h', build: 'big', hat: 'foil', hatC: 'lgray', beard: 'full', hair: 'dbrown', top: 'dgreen', vest: 1, cloth: 'uniform', legs: 'dgreen', item: 'shovel', cape: 'green' },
+      },
+      {
+        name: 'Prezenterka z Radia Prawdy', ability: 'oredzie', abilityName: 'Audycja o Trzeciej w Nocy', quote: '„Słuchacze dzwonią, a ja wiem lepiej.”',
+        abilityDesc: 'Monolog na falach długich odpycha wrogie oddziały pod ścianę.',
+        spr: { k: 'h', build: 'woman', hair: 'purple', hairStyle: 'curly', hat: 'foil', hatC: 'lgray', top: 'green2', cloth: 'sweater', legs: 'dgreen', item: 'phone', cape: 'cyan' },
       },
     ],
     units: [
@@ -374,6 +434,16 @@ export const FACTIONS = [
         abilityDesc: 'Nocna zmiana dołącza: każdy oddział rośnie o {pct}% (posiłki odchodzą po bitwie).',
         spr: { k: 'h', build: 'fat', hat: 'cap', hatC: 'orange', beard: 'must', hair: 'black', top: 'slate', vest: 1, legs: 'navy', item: 'shovel', cape: 'green' },
       },
+      {
+        name: 'Pani z Okienka', ability: 'gaszenie', abilityName: 'Brak Pieczątki', quote: '„Nie ten formularz. I nie ta kolejka.”',
+        abilityDesc: 'Odsyła wszystkich z kwitkiem: wszystkie wrogie oddziały tracą {pct}% życia.',
+        spr: { k: 'h', build: 'fat', hair: 'amber', hairStyle: 'curly', glasses: 'round', top: 'salmon', cloth: 'sweater', legs: 'dgray', item: 'clip', cape: 'orange' },
+      },
+      {
+        name: 'Wujek z Grilla', ability: 'grzmot', abilityName: 'Karkówka z Rusztu', quote: '„Kto nie je, ten nie walczy. Kto je, ten też nie, bo leży.”',
+        abilityDesc: 'Płonąca karkówka ląduje na najcenniejszym wrogim oddziale i zabiera mu {pct}% życia.',
+        spr: { k: 'h', build: 'fat', hair: 'dbrown', hairStyle: 'bald', beard: 'must', top: 'white', cloth: 'sweater', legs: 'navy', item: 'sausage', cape: 'red', socks: 1 },
+      },
     ],
     units: [
       U('smieciowka', 'Pracownik na Śmieciówce', 1, { dmg: 0.6, sp: { double: 1 }, desc: 'Nadgodziny: atakuje dwa razy.', spr: { k: 'h', build: 'thin', hat: 'cap', hatC: 'orange', top: 'slate', vest: 1, legs: 'navy', item: 'shovel' } }),
@@ -416,13 +486,13 @@ export const NEUTRAL = {
 };
 // parametry umiejętności poszczególnych przywódców (nadpisują ABIL) — strojone testem balansu na heksach
 const LEADER_P = {
-  kod: [{ n: 3 }, { def: 2.3 }, { pct: 0.064 }, { att: 6 }, { pct: 0.061 }, { pct: 0.049 }],
-  euro: [{ pct: 0.043 }, { att: 3 }, { att: 0.2 }, { def: 3.3 }, { pct: 0.042 }, { pct: 0.293 }],
-  front: [{ pct: 0.111 }, { pct: 0.482 }, { pct: 0.117 }, { def: 6.1 }, { pct: 0.25 }, { att: 6.1 }],
-  pis: [{ pct: 0.05 }, { pct: 0.011 }, { att: 1.4 }, { def: 1.4 }, { att: 4.3 }, { pct: 0.166 }],
-  fem: [{ pct: 0.333 }, { def: 19.5 }, { pct: 0.186 }, { att: 4.9 }, { att: 24.2 }, { pct: 0.35 }],
-  folia: [{ rounds: 3 }, { pct: 0.25 }, { pct: 0.033 }, { pct: 0.08 }, { att: 5 }, { att: 1.6 }],
-  janusz: [{ mul: 1.24 }, { att: 5.7 }, { att: 7.3 }, { def: 6.1 }, { pct: 0.2 }, { pct: 0.098 }],
+  kod: [{ n: 3 }, { def: 2.3 }, { pct: 0.064 }, { att: 6 }, { pct: 0.061 }, { pct: 0.049 }, { att: 0.4 }, { pct: 0.293 }],
+  euro: [{ pct: 0.043 }, { att: 3 }, { att: 0.2 }, { def: 3.3 }, { pct: 0.042 }, { pct: 0.293 }, { pct: 0.068 }, { pct: 0.042 }],
+  front: [{ pct: 0.111 }, { pct: 0.482 }, { pct: 0.117 }, { def: 6.1 }, { pct: 0.25 }, { att: 6.1 }, { att: 3.2 }, { pct: 0.132 }],
+  pis: [{ pct: 0.05 }, { pct: 0.011 }, { att: 1.4 }, { def: 1.4 }, { att: 4.3 }, { pct: 0.166 }, { pct: 0.043 }, { pct: 0.042 }],
+  fem: [{ pct: 0.333 }, { def: 19.5 }, { pct: 0.186 }, { att: 4.9 }, { att: 24.2 }, { pct: 0.35 }, { pct: 0.232 }, { pct: 0.834 }],
+  folia: [{ rounds: 3 }, { pct: 0.25 }, { pct: 0.033 }, { pct: 0.08 }, { att: 5 }, { att: 1.6 }, { def: 2.7 }, { pct: 0.109 }],
+  janusz: [{ mul: 1.24 }, { att: 5.7 }, { att: 7.3 }, { def: 6.1 }, { pct: 0.2 }, { pct: 0.098 }, { pct: 0.135 }, { pct: 0.595 }],
 };
 for (const f of FACTIONS) f.leaders.forEach((L, i) => { if (LEADER_P[f.id][i]) L.p = LEADER_P[f.id][i]; });
 for (const f of FACTIONS) f.leader = f.leaders[0]; // główny przywódca (opis frakcji, mapa domyślna)

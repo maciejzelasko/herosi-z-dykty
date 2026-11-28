@@ -18,7 +18,8 @@ node js/balance.js 144
 
 ## Co jest w grze
 
-- 7 frakcji, każda z 6 jednostkami (plus wersje 2.0) i 6 przywódcami z własnymi umiejętnościami
+- 7 frakcji, każda z 6 jednostkami (plus wersje 2.0) i 8 przywódcami z własnymi umiejętnościami
+- Tawerna (do 3 bohaterów), areszt z więźniami do uwolnienia, zdobywanie miast, panel boczny z bohaterami i miastami
 - mapa przygody z mgłą wojny, kopalniami, surowcami, artefaktami, obeliskami i Złotym Kontraktem
 - miasta z budową, siedliskami, Sztabem Wyborczym (czary), bazarem i warsztatem
 - bitwy na heksach: czary, morale, szczęście, machiny wojenne, oblężenia

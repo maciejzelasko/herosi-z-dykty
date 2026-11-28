@@ -33,10 +33,10 @@ export function testBalansu(perPair = 40, log = console.log) {
   const ids = FACTIONS.map(f => f.id), win = {}, games = {}, lw = {}, lg = {};
   ids.forEach(i => { win[i] = 0; games[i] = 0; });
   let seed = 1;
-  // przywódcy rotują: każda para gra wszystkimi kombinacjami przywódców (6×6), strony zamieniane
+  // przywódcy rotują: każda para gra wszystkimi kombinacjami przywódców (8×8), strony zamieniane
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
     for (let k = 0; k < perPair; k++) {
-      const swap = k % 2, a = swap ? ids[j] : ids[i], b = swap ? ids[i] : ids[j], m = Math.floor(k / 2), la = m % 6, lb = Math.floor(m / 6) % 6;
+      const swap = k % 2, a = swap ? ids[j] : ids[i], b = swap ? ids[i] : ids[j], m = Math.floor(k / 2), NL = FMAP[a].leaders.length, la = m % NL, lb = Math.floor(m / NL) % NL;
       const w = simulate(a, b, 1 + (m % 4), seed++, la, lb), wa = w === 0;
       win[wa ? a : b]++; games[a]++; games[b]++;
       for (const [f, l, won] of [[a, la, wa], [b, lb, !wa]]) { const key = f + l; lw[key] = (lw[key] || 0) + won; lg[key] = (lg[key] || 0) + 1; }
