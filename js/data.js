@@ -551,6 +551,7 @@ export const BUILDINGS = [
   { id: 'bank', res: { beton: 5 }, name: 'Kantor u Szwagra', cost: 2500, req: ['hall2'], income: 500, desc: '+500 zł dziennie. Kurs „po znajomości”.' },
   { id: 'horde', res: { lajki: 3 }, name: 'Biuro Werbunku', cost: 1500, req: ['d2'], desc: 'Plakaty, ulotki i darmowa kiełbasa: +50% przyrostu jednostek 1. i 2. poziomu.' },
   { id: 'walls', res: { beton: 15 }, name: 'Mury Obronne', cost: 3000, req: ['d2'], desc: 'Oblegający najpierw muszą rozwalić mur. Konserwator zabytków już protestuje.' },
+  { id: 'walls2', res: { beton: 10, paliwo: 5 }, name: 'Fosa i Baszty Narożne', cost: 4000, req: ['walls', 'hall2'], desc: 'Przed murem fosa po remoncie kanalizacji: oblegający muszą się w niej zatrzymać i dostają obrażenia. Dwie dodatkowe baszty strzelają co rundę.' },
   { id: 'guild1', slot: 'guild', res: { beton: 5, lajki: 2 }, name: 'Sztab Wyborczy', cost: 2000, req: ['tavern'], desc: 'Gildia magów po polsku: uczy bohaterów czarów 1. poziomu (chwytów PR) i odnawia im manę.' },
   { id: 'guild2', slot: 'guild', res: { beton: 8, lajki: 5 }, name: 'Agencja PR', cost: 3000, req: ['guild1', 'hall2'], desc: 'Czary 2. poziomu. Spin doktorzy pracują na zmiany.' },
   { id: 'guild3', slot: 'guild', res: { beton: 10, lajki: 10 }, name: 'Centrum Dezinformacji', cost: 5000, req: ['guild2', 'hall3'], desc: 'Czary 3. poziomu. Tu powstają fakty.' },
@@ -572,6 +573,7 @@ export const SPELLS = [
   { id: 'dezinfo', level: 1, cost: 5, target: 'any', name: 'Dementi', desc: 'Zdejmuje efekty: z wroga premie (obrona, tarcza, błogosławieństwo), z twojego oddziału kary (osłabienie, ogłuszenie).' },
   { id: 'tarcza', level: 2, cost: 8, target: 'ally', name: 'Tarcza Medialna', desc: 'Twój oddział: −30% obrażeń wręcz (+3% za moc, max 50%).' },
   { id: 'oslep', level: 2, cost: 9, target: 'enemy', name: 'Oślepienie Fleszem', desc: 'Wrogi oddział traci następną turę (przy mocy 5+ dwie).' },
+  { id: 'remont', level: 3, cost: 12, target: 'none', name: 'Remont Drogowy', desc: 'Tylko przy oblężeniu: ekipa rozkopuje dwa odcinki muru (40% + 5% × moc ich wytrzymałości).' },
   { id: 'golebie', level: 3, cost: 14, target: 'none', name: 'Stado Gołębi z Rynku', desc: 'Przywołuje gołębie (8 + 4 × moc) do walki po twojej stronie. Po bitwie odlatują.' },
   // czary przygody (na mapie): każdy Sztab uczy ich z poziomem budynku
   { id: 'wizja', level: 1, cost: 6, adv: true, name: 'Wizja Lokalna', desc: 'Odkrywa mapę w promieniu 12 pól wokół bohatera.' },
@@ -615,6 +617,7 @@ export const SKILLS = [
   { id: 'gosp', name: 'Gospodarka', txt: l => `+${[0, 100, 250, 500][l]} zł dziennie` },
   { id: 'dyplo', name: 'Dyplomacja', txt: l => `bandy chętniej się przyłączają, taniej o ${20 * l}%` },
   { id: 'balist', name: 'Balistyka', txt: l => `koparka oblężnicza ${[1, 1.5, 2, 2.5][l]}× silniejsza` },
+  { id: 'taktyka', name: 'Taktyka', txt: l => `przed bitwą rozstawiasz oddziały w ${l + 1} pierwszych kolumnach (gdy rywal ma słabszą taktykę)` },
   { id: 'pomoc', name: 'Pierwsza Pomoc', txt: l => `namiot medyczny leczy ${25 * (1 + l)} pkt życia` },
 ];
 export const SKILLN = Object.fromEntries(SKILLS.map(k => [k.id, k]));

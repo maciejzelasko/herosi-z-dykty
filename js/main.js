@@ -2,7 +2,7 @@
 import { SKILLS, SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, GRAAL, DIFF, artById, UPG, abilityText, SPELLS, SPELLN, ARTS, artText, MARKET, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText, buildingName, buildingDesc } from './data.js';
 import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js';
 import { questText } from './map.js';
-import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg } from './battle.js';
+import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
 import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero } from './map.js';
 import { testBalansu } from './balance.js';
@@ -772,7 +772,15 @@ function interactiveBattle(b, hs, cfg) {
     screen = 'battle'; layout(); renderHud();
     const names = cfg.sides.map(s => s.hero?.name || (s.neutral ? 'Niezrzeszeni' : 'Garnizon'));
     say(`Bitwa${cfg.place ? ' o ' + cfg.place : ''}: ${names[0]} kontra ${names[1]}!`);
-    if (b.walls) say('Oblężenie! Mury trzeba najpierw rozwalić.');
+    if (b.walls) say(`Oblężenie! Mury trzeba najpierw rozwalić.${b.walls.towers > 1 ? ` Strzelają ${b.walls.towers} baszty.` : ''}${b.walls.moat ? ' Przed murem fosa — kto do niej wejdzie, staje i obrywa.' : ''}`);
+    const tz = tacticsZone(b);
+    if (tz && tz.side === hs) { // faza taktyki: rozstawianie przed pierwszą rundą
+      BT.deploy = { sel: null, tz };
+      say(`Taktyka: rozstaw oddziały w ${tz.cols} pierwszych kolumnach (stuknij oddział, potem pole). Potem „Do boju!”.`);
+      renderDeployPanel();
+      await new Promise(r => BT.deploy.done = r);
+      BT.deploy = null;
+    } else if (tz) say('Rywal ma lepszą Taktykę i rozstawił oddziały przed bitwą.');
     if (innerHeight > innerWidth && innerWidth < 640) say('Wskazówka: obróć telefon poziomo — pole bitwy będzie dwa razy większe.');
     while (!b.over) {
       renderBattlePanel();
@@ -794,6 +802,18 @@ function interactiveBattle(b, hs, cfg) {
 const humanTurn = () => BT && BT.b.active && BT.b.active.side === BT.hs && !BT.auto && BT.wait;
 function doAction(a) { if (humanTurn()) BT.wait(a); }
 
+function renderDeployPanel() {
+  const p = $('#panel'); p.innerHTML = '<div class="unitinfo grow">Faza taktyki: zamieniaj i przestawiaj swoje oddziały w podświetlonym obszarze.</div>';
+  const x = document.createElement('button'); x.className = 'main'; x.textContent = 'Do boju!'; x.onclick = () => BT.deploy.done(); p.append(x); dirty = true;
+}
+function deployTap(h) {
+  const b = BT.b, D = BT.deploy, t = stackAt(b, h.x, h.y);
+  if (t && t.side === BT.hs && (!D.sel || D.sel === t)) { D.sel = D.sel === t ? null : t; dirty = true; return; }
+  if (!D.sel) return;
+  if (!deploy(b, D.sel.id, h.x, h.y)) { say('Tu nie można postawić oddziału.'); return; }
+  for (const q of b.stacks) BT.pos[q.id] = vis(q.x, q.y);
+  D.sel = null; dirty = true;
+}
 function renderBattlePanel() {
   const b = BT.b, s = b.active, p = $('#panel');
   if (!s) return;
@@ -837,6 +857,7 @@ function confirmFlee(kind) {
     + '<div class="row"><span class="sep"></span><button data-a="no">Walczę dalej</button><button class="main" data-a="yes">Tak</button></div>', a => { closeModal(); if (a === 'yes') doAction({ type: kind }); });
 }
 function battleTap(lx, ly) {
+  if (BT?.deploy) { const h = hexAt(lx, ly); if (h.n <= 1.1) deployTap(h); return; }
   if (!humanTurn()) return;
   const h = hexAt(lx, ly); if (h.n > 1.1) return;
   const b = BT.b, s = b.active, tx = h.x, ty = h.y;
@@ -928,7 +949,11 @@ function drawBattle() {
   US = RES * UK; pc.setTransform(RES, 0, 0, RES, RES * SIDE, RES * TOP); pc.imageSmoothingEnabled = false;
   if (!BT.bg || BT.bg.S !== RES) BT.bg = renderField(COLS, ROWS, BT.seed, RES, TOP, SIDE, BT.terrain);
   blit(pc, BT.bg, -SIDE, -TOP);
-  if (s && !BT.anim && s.side === BT.hs && !BT.auto) { // zasięg tylko w turze gracza
+  if (b.walls?.moat) for (let y = 0; y < ROWS; y++) if (isMoat(b, b.walls.x - 1, y)) { const v = vis(b.walls.x - 1, y); blit(pc, hexMark('dblue', true, RES), v.x * T, v.y * T - 2); } // fosa
+  if (BT.deploy) { // obszar taktyki i zaznaczony oddział
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (BT.deploy.tz.ok(x, y)) { const v = vis(x, y); blit(pc, hexMark('green', false, RES), v.x * T, v.y * T - 2); }
+    if (BT.deploy.sel) { const v = vis(BT.deploy.sel.x, BT.deploy.sel.y); blit(pc, hexMark('yellow', true, RES), v.x * T, v.y * T - 2); }
+  } else if (s && !BT.anim && s.side === BT.hs && !BT.auto) { // zasięg tylko w turze gracza
     const R = reach(b, s), mk = hexMark('yellow', false, RES), at = (img, x, y) => { const v = vis(x, y); blit(pc, img, v.x * T, v.y * T - 2); };
     for (const k of R.keys()) { const [x, y] = k.split(',').map(Number); if (x !== s.x || y !== s.y) at(mk, x, y); }
     for (const e of alive(b, 1 - s.side)) {

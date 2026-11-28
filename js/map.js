@@ -387,7 +387,7 @@ async function fight(G, h, def) {
     const t = def.obj, inside = heroInTown(G, t);
     if (inside) mergeGarrison(t, inside);
     defSide = inside ? sideOf(G, inside) : { fid: t.fid, hero: null, army: t.garrison.length ? t.garrison : militia(G, t), human: G.players[t.owner].human, owner: t.owner, militia: !t.garrison.length };
-    if (t.built.walls) siege = { hp: 260 * (FMAP[t.fid].mods.rangedTaken < 1 ? 1.5 : 1), style: FMAP[t.fid].wall, tower: 25 + 4 * Object.keys(t.built).length };
+    if (t.built.walls) siege = { hp: 260 * (FMAP[t.fid].mods.rangedTaken < 1 ? 1.5 : 1), style: FMAP[t.fid].wall, tower: 25 + 4 * Object.keys(t.built).length, towers: t.built.walls2 ? 3 : 1, moat: t.built.walls2 ? 50 + 3 * Object.keys(t.built).length : 0 };
   }
   // teren pola bitwy: z okolicy miejsca starcia (las, piasek, droga, skały, miasto)
   const bx = def.obj.x, by = def.obj.y, cnt = t => { let n = 0; for (let y = by - 2; y <= by + 2; y++) for (let x = bx - 2; x <= bx + 2; x++) if (x >= 0 && y >= 0 && x < MW && y < MH && G.tiles[y * MW + x] === t) n++; return n; };
@@ -585,7 +585,7 @@ function townDefense(G, t) {
   return (g + (inside ? armyValue(inside.army) : 0)) * (t.built.walls ? 1.6 : 1);
 }
 function aiTown(G, p, t, recruitNow) {
-  const order = ['d2', 'hall2', 'd3', 'guild1', 'smith', 'u1', 'horde', 'u2', 'd4', 'bank', 'u3', 'guild2', 'walls', 'hall3', 'u4', 'd5', 'd6', 'u5', 'guild3', 'u6'];
+  const order = ['d2', 'hall2', 'd3', 'guild1', 'smith', 'u1', 'horde', 'u2', 'd4', 'bank', 'u3', 'guild2', 'walls', 'hall3', 'walls2', 'u4', 'd5', 'd6', 'u5', 'guild3', 'u6'];
   for (const id of order) {
     const b = BUILDINGS.find(x => x.id === id);
     if (id === 'walls' && G.day < 10) continue;

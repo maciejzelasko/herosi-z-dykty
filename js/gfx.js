@@ -873,8 +873,9 @@ export function specialSprite(f, id, color, S = 1) {
         for (let x = 36; x < 60; x += 6) r(x, 63, 3, 3, 'yellow'); K.door(43, 68, 10, 12); e(48, 20, 8, 7, 'yellow'); r(47, 15, 2, 10, 'green2'); r(44, 17, 8, 1, 'green2'); r(44, 22, 8, 1, 'green2'); break;
       case 'horde': r(4, 8, 46, 30, 'white'); r(6, 10, 42, 26, acc); r(10, 14, 26, 4, 'white'); r(10, 22, 34, 3, 'white'); r(10, 28, 20, 3, 'white'); r(25, 38, 3, 42, 'dgray');
         r(54, 46, 36, 34, 'lgray'); r(52, 42, 40, 5, acc); r(58, 52, 14, 12, 'cyan'); K.door(76, 62, 10, 18); poly([[62, 34], [74, 28], [74, 40]], 'white'); r(58, 35, 5, 3, 'red'); r(8, 72, 12, 8, 'tan'); r(10, 66, 8, 6, 'white'); break;
-      case 'walls': for (const x of [6, 70]) { r(x, 30, 20, 50, M.wall); r(x - 2, 24, 24, 7, M.roof); for (let k = 0; k < 4; k++) r(x - 2 + k * 6, 20, 4, 4, M.roof); r(x + 7, 42, 6, 10, 'black'); }
-        r(26, 46, 44, 34, M.wall); for (let y = 50; y < 80; y += 5) r(26, y, 44, 1, M.trim); r(36, 56, 24, 24, 'dbrown'); for (let x = 39; x < 60; x += 5) r(x, 56, 2, 24, 'ddbrown'); poly([[86, 24], [86, 10], [96, 13], [86, 17]], acc); break;
+      case 'walls': case 'walls2': for (const x of [6, 70]) { r(x, 30, 20, 50, M.wall); r(x - 2, 24, 24, 7, M.roof); for (let k = 0; k < 4; k++) r(x - 2 + k * 6, 20, 4, 4, M.roof); r(x + 7, 42, 6, 10, 'black'); }
+        r(26, 46, 44, 34, M.wall); for (let y = 50; y < 80; y += 5) r(26, y, 44, 1, M.trim); r(36, 56, 24, 24, 'dbrown'); for (let x = 39; x < 60; x += 5) r(x, 56, 2, 24, 'ddbrown'); poly([[86, 24], [86, 10], [96, 13], [86, 17]], acc);
+        if (id === 'walls2') { r(0, 76, 96, 6, 'dblue'); for (let x = 2; x < 96; x += 7) r(x, 78, 3, 1, 'cyan'); r(36, 74, 24, 4, 'brown'); for (const x of [0, 84]) { r(x, 12, 12, 64, M.wall); r(x - 1, 8, 14, 5, M.roof); r(x + 4, 24, 4, 6, 'black'); } } break;
     }
   }, { S });
 }
@@ -1110,7 +1111,8 @@ export function townView(f, town, color) {
   }
   if (town.built.walls) {
     for (let X = 0; X < TW; X += 32) { const gate = X >= 192 && X < 288, w = wallSprite(f.wall, gate ? 'gate' : 0, S); x.drawImage(w, 0, 0, 34 * S, 24 * S, X, TH - 24, 34, 24); }
-    regions.push({ id: 'walls', x: 0, y: TH - 24, w: TW, h: 24, built: true });
+    if (town.built.walls2) { x.fillStyle = P.dblue; x.fillRect(0, TH - 4, 192, 4); x.fillRect(288, TH - 4, TW - 288, 4); x.fillStyle = P.cyan; for (let X = 3; X < TW; X += 9) if (X < 190 || X > 290) x.fillRect(X, TH - 3, 3, 1); }
+    regions.push({ id: 'walls2', x: 0, y: TH - 24, w: TW, h: 24, built: !!town.built.walls2 }); // po murach: fosa i baszty
   } else {
     x.fillStyle = P.dbrown; for (let X = 4; X < TW; X += 20) { if (X > 196 && X < 284) continue; x.fillRect(X, TH - 12, 2, 10); } x.fillRect(0, TH - 9, 196, 1); x.fillRect(284, TH - 9, TW - 284, 1);
     regions.push({ id: 'walls', x: 0, y: TH - 16, w: TW, h: 16, built: false });

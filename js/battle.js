@@ -42,7 +42,7 @@ export function createBattle({ sides, siege = null, seed = 1, obstacles = true, 
     walls: null, obst: new Set(), nextId: 1,
   };
   if (siege) {
-    b.walls = { x: COLS - 4, style: siege.style, segs: [], tower: siege.tower || 0 };
+    b.walls = { x: COLS - 4, style: siege.style, segs: [], tower: siege.tower || 0, towers: siege.towers || 1, moat: siege.moat || 0 };
     for (let y = 0; y < ROWS; y++) {
       const gate = y === 3 || y === 4, hp = Math.round(gate ? siege.hp * 0.6 : siege.hp);
       b.walls.segs.push({ y, hp, max: hp, gate });
@@ -59,12 +59,41 @@ export function createBattle({ sides, siege = null, seed = 1, obstacles = true, 
       b.stacks.push({ id: b.nextId++, side, uid: a.uid, u, count: a.count, start: a.count, orig: a.count, hpTop: u.hp, x: side ? COLS - 1 : 0, y, retal: false, shots: u.shots, stun: 0, defending: false, waited: false });
     });
   });
+  const tz = tacticsZone(b); if (tz) autoDeploy(b, tz.side, tz.cols);
   b.sides.forEach((sd, side) => { const f = new Set(b.stacks.filter(q => q.side === side).map(q => q.u.fid)); sd.morale = (sd.hero?.morale || 0) - Math.max(0, f.size - 1); sd.luck = sd.hero?.luck || 0; });
   checkOver(b);
   if (!b.over) { newRound(b); advance(b); }
   return b;
 }
 
+// Taktyka (jak w Heroes): strona z lepszą umiejętnością rozstawia oddziały w pierwszych kolumnach
+export function tacticsZone(b) {
+  const t = b.sides.map(sd => sd.hero?.skills?.taktyka || 0);
+  if (t[0] === t[1]) return null;
+  const side = t[0] > t[1] ? 0 : 1, cols = 1 + t[side];
+  return { side, cols, ok: (x, y) => side === 0 ? x < cols && !isMoat(b, x, y) : x >= COLS - cols && !(b.walls && x <= b.walls.x) };
+}
+// komputer: piechota wychodzi do przodu, strzelcy zostają z tyłu
+function autoDeploy(b, side, cols) {
+  for (const s of b.stacks.filter(q => q.side === side && !q.u.shots)) {
+    for (let k = cols - 1; k > 0; k--) { const x = side ? COLS - 1 - k : k; if (tacticsZone(b).ok(x, s.y) && !b.obst.has(`${x},${s.y}`) && !stackAt(b, x, s.y)) { s.x = x; break; } }
+  }
+}
+export function deploy(b, id, x, y) {
+  const tz = tacticsZone(b), s = b.stacks.find(q => q.id === id);
+  if (!tz || !s || s.side !== tz.side || !tz.ok(x, y) || b.obst.has(`${x},${y}`) || wallAt(b, x, y)) return false;
+  const o = stackAt(b, x, y); if (o && o.side !== s.side) return false;
+  if (o) { o.x = s.x; o.y = s.y; } // zamiana miejscami
+  s.x = x; s.y = y; return true;
+}
+// fosa: pole przed murem (poza bramą); oblegający muszą się w niej zatrzymać i dostają obrażenia
+export const isMoat = (b, x, y) => !!(b.walls?.moat && x === b.walls.x - 1 && !b.walls.segs[y].gate);
+function moatHurt(b, s) {
+  if (s.side !== 0 || !isMoat(b, s.x, s.y) || s.count <= 0) return;
+  const d = b.walls.moat, before = s.count; setHp(s, hpTotal(s) - d);
+  b.ev.push({ t: 'msg', text: 'Fosa! Ktoś wpadł do szamba po remoncie.' }, { t: 'splash', target: s.id, dmg: d, kills: before - s.count });
+  if (!s.count) b.ev.push({ t: 'death', id: s.id, text: fmt(pick(MSG.kill, b.rand), { u: s.u.name }) });
+}
 export const alive = (b, side) => b.stacks.filter(s => s.count > 0 && (side === undefined || s.side === side));
 export const stackAt = (b, x, y) => b.stacks.find(s => s.count > 0 && s.x === x && s.y === y);
 export const wallAt = (b, x, y) => b.walls && x === b.walls.x ? b.walls.segs[y] : null;
@@ -93,7 +122,7 @@ export function reach(b, s) {
     for (const [x, y] of fr) for (const [nx, ny] of hexNb(x, y)) {
       const k = `${nx},${ny}`;
       if (res.has(k) || blocked(b, nx, ny, s.side)) continue;
-      res.set(k, { d, px: x, py: y }); nf.push([nx, ny]);
+      res.set(k, { d, px: x, py: y }); if (!(s.side === 0 && isMoat(b, nx, ny))) nf.push([nx, ny]); // z fosy nie idzie się dalej
     }
     fr = nf;
   }
@@ -172,6 +201,7 @@ function moveStack(b, s, x, y) {
   b.ev.push({ t: 'move', id: s.id, path, from: { x: s.x, y: s.y }, fly: !!s.u.sp.fly });
   s.moved = R.get(`${x},${y}`).d;
   s.x = x; s.y = y;
+  moatHurt(b, s);
 }
 
 function hitWall(b, s, seg, ranged) {
@@ -207,14 +237,15 @@ function newRound(b) {
   });
   if (b.walls && b.round > 1) { // oblężenie jak w Heroes: katapulta atakującego bohatera i baszta obrońcy
     const segs = b.walls.segs.filter(w => w.hp > 0);
-    if (b.sides[0].hero && segs.length) {
+    if (b.sides[0].hero && b.walls.towers > 1 && b.rand() < 0.25) { b.walls.towers--; b.ev.push({ t: 'msg', text: 'Koparka zrównała z ziemią basztę narożną!' }); }
+    else if (b.sides[0].hero && segs.length) {
       const w = segs.sort((p, q) => (q.gate - p.gate) || p.hp - q.hp)[b.rand() < 0.6 ? 0 : Math.floor(b.rand() * segs.length)], d = Math.round(w.max * 0.35 * [1, 1.5, 2, 2.5][b.sides[0].hero.skills?.balist || 0]);
       w.hp = Math.max(0, w.hp - d); b.ev.push({ t: 'wallhit', seg: w.y, dmg: d, ranged: true }, { t: 'msg', text: w.hp ? 'Koparka dewelopera wali w mur!' : pick(MSG.wall, b.rand), wall: !w.hp });
     }
-    const tgt = alive(b, 0).sort((p, q) => stackValue(q) - stackValue(p))[0];
-    if (b.walls.tower && tgt && segs.length) {
-      const d = Math.max(1, Math.round(b.walls.tower * tgt.u.rangedTaken)), before = tgt.count;
-      setHp(tgt, hpTotal(tgt) - d); b.ev.push({ t: 'msg', text: 'Baszta strzela!' }, { t: 'splash', target: tgt.id, dmg: d, kills: before - tgt.count });
+    for (let k = 0; k < b.walls.towers && b.walls.tower && segs.length; k++) { // główna baszta i narożne (słabsze)
+      const tgt = alive(b, 0).sort((p, q) => stackValue(q) - stackValue(p))[0]; if (!tgt) break;
+      const d = Math.max(1, Math.round(b.walls.tower * (k ? 0.5 : 1) * tgt.u.rangedTaken)), before = tgt.count;
+      setHp(tgt, hpTotal(tgt) - d); b.ev.push({ t: 'msg', text: k ? 'Baszta narożna strzela!' : 'Baszta strzela!' }, { t: 'splash', target: tgt.id, dmg: d, kills: before - tgt.count });
       if (!tgt.count) b.ev.push({ t: 'death', id: tgt.id, text: fmt(pick(MSG.kill, b.rand), { u: tgt.u.name }) });
     }
   }
@@ -233,6 +264,7 @@ function advance(b) {
       if (heal > 0) { setHp(s, cur + heal); b.ev.push({ t: 'heal', id: s.id, amount: heal }); }
     }
     if (s.u.sp.regen && s.hpTop < s.u.hp) { b.ev.push({ t: 'heal', id: s.id, amount: s.u.hp - s.hpTop }); s.hpTop = s.u.hp; }
+    moatHurt(b, s); if (s.count <= 0) continue;
     if (s.stun > 0) { s.stun--; b.ev.push({ t: 'stun', id: s.id }); continue; }
     const mo = b.sides[s.side].morale;
     if (mo < 0 && b.rand() < -0.05 * mo) { b.ev.push({ t: 'morale', id: s.id, label: 'zwątpienie!' }); continue; } // złe morale: traci turę
@@ -317,13 +349,14 @@ export function act(b, a) {
     s.moved = 0;
     moveStack(b, s, a.from.x, a.from.y);
     if (dist(s, t) !== 1) throw new Error('Cel nie jest obok');
+    if (!s.count) { advance(b); return b.ev; } // utonął w fosie
     for (let k = s.u.sp.double ? 2 : 1; k > 0 && t.count > 0 && s.count > 0; k--) {
       hit(b, s, t, false, 'attack'); extraHits(b, s, t, false);
       if (t.count > 0 && s.count > 0 && !s.u.sp.noRetal && (!t.retal || t.u.sp.unlimRetal)) { t.retal = true; hit(b, t, s, false, 'retal'); }
     }
     s.moved = 0;
   } else if (a.type === 'wall') {
-    if (a.from) moveStack(b, s, a.from.x, a.from.y);
+    if (a.from) { moveStack(b, s, a.from.x, a.from.y); if (!s.count) { advance(b); return b.ev; } }
     const ranged = canShoot(b, s) && !a.from && Math.abs(s.x - b.walls.x) > 1;
     hitWall(b, s, a.seg, ranged);
     if (ranged) s.shots--;
@@ -340,6 +373,7 @@ export function act(b, a) {
 // --- czary (raz na rundę na stronę; nie zużywają ruchu oddziału) ---
 export function canCast(b, side, id) {
   const sd = b.sides[side], sp = SPELLN[id];
+  if (id === 'remont' && !(side === 0 && b.walls?.segs.some(w => w.hp > 0))) return false; // tylko oblegający
   return !!(sp && sd.hero?.spells?.includes(id) && sd.castRound !== b.round && sd.mana >= sp.cost);
 }
 export function spellPower(sd) { return Math.max(1, sd.hero?.power || 1); }
@@ -351,6 +385,7 @@ function castSpell(b, side, id, targetId) {
   const dmgTo = (e, d) => { const before = e.count; setHp(e, hpTotal(e) - d); b.ev.push({ t: 'splash', target: e.id, dmg: d, kills: before - e.count }); if (!e.count) b.ev.push({ t: 'death', id: e.id, text: fmt(pick(MSG.kill, b.rand), { u: e.u.name }) }); };
   switch (id) {
     case 'fejk': dmgTo(t, 15 + 10 * P); break;
+    case 'remont': for (const w of b.walls.segs.filter(w => w.hp > 0).sort(() => b.rand() - 0.5).slice(0, 2)) { const d = Math.round(w.max * (0.4 + 0.05 * P)); w.hp = Math.max(0, w.hp - d); b.ev.push({ t: 'wallhit', seg: w.y, dmg: d, ranged: true }); if (!w.hp) b.ev.push({ t: 'msg', text: pick(MSG.wall, b.rand), wall: true }); } break;
     case 'hejt': for (const e of [t, ...alive(b, 1 - side).filter(e => e !== t && dist(e, t) === 1 && !e.u.sp.immune)]) dmgTo(e, 20 + 12 * P); break;
     case 'afera': for (const e of alive(b, 1 - side).filter(e => !e.u.sp.immune)) dmgTo(e, 10 + 6 * P); break;
     case 'kompromat': t.atkDown = (t.atkDown || 0) + 4; b.ev.push({ t: 'debuff', id: t.id, label: 'atak −4' }); break;
@@ -383,6 +418,7 @@ function aiSpell(b, side) {
     if (b.round <= 2) offer('kontrola', e.id, stackValue(e) * (e.shots ? 0.02 : 0.1));
   }
   offer('afera', null, en.reduce((v, q) => v + kill(q, 10 + 6 * P), 0));
+  if (b.walls) offer('remont', null, b.walls.segs.filter(w => w.hp > 0).length * 150 + (b.walls.segs.some(w => w.gate && w.hp > 0) ? 400 : 0));
   offer('golebie', null, (8 + 4 * P) * unitStats('golebie').cost * 0.6);
   for (const e of en) { if (!e.stun && b.round <= 4) offer('oslep', e.id, stackValue(e) * 0.18); if (e.defBuff || e.bless || e.shield) offer('dezinfo', e.id, stackValue(e) * 0.1); }
   for (const o of own) {
