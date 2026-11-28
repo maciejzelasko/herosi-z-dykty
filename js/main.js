@@ -4,7 +4,7 @@ import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js'
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
-import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal } from './map.js';
+import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero } from './map.js';
 import { testBalansu } from './balance.js';
 
 const $ = s => document.querySelector(s);
@@ -200,7 +200,7 @@ function bakeTerrain() {
 }
 function enterGame() {
   mini.width = MW; mini.height = MH; miniBase = null;
-  G.hooks = { battle: battleHook, msg: say, townVisit: t => townScreen(t), agency: (o, h) => agencyScreen(o, h), week: ev => { G.pendingWeek = ev; }, meet: (a, b) => meetScreen(a, b), info: (title, text) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">OK</button></div>`, () => { closeModal(); r(); })), puzzle: () => { G.pendingPuzzle = true; }, join: (o, h, cost) => joinOffer(o, h, cost) };
+  G.hooks = { battle: battleHook, msg: say, townVisit: t => townScreen(t), agency: (o, h) => agencyScreen(o, h), week: ev => { G.pendingWeek = ev; }, meet: (a, b) => meetScreen(a, b), info: (title, text) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">OK</button></div>`, () => { closeModal(); r(); })), puzzle: () => { G.pendingPuzzle = true; }, choose: (title, text, opts) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span>${opts.map((o, i) => `<button class="${i ? '' : 'main'}" data-a="${i}">${esc(o)}</button>`).join('')}</div>`, a => { closeModal(); r(+a); })), join: (o, h, cost) => joinOffer(o, h, cost) };
   screen = 'map'; layout(); // najpierw skala ekranu — od niej zależy rozdzielczość terenu
   bakeTerrain();
   screen = 'map'; layout();
@@ -437,9 +437,22 @@ function meetScreen(a, b) {
   return new Promise(resolve => {
     slotSel = slotSplit = null; slotDivide = false;
     const rows = [{ label: a.name, army: a.army, min: 1 }, { label: b.name, army: b.army, min: 1 }];
-    const draw = () => { modal(`<h2>Spotkanie</h2>${slotsHTML(rows)}<div class="row"><span class="sep"></span><button class="main" data-a="x">Gotowe</button></div>`, () => { closeModal(); renderPanel(); resolve(); }); bindSlots(rows, draw); };
+    // artefakty: kliknięcie przekazuje drugiemu bohaterowi
+    const arts = (h, k) => `<p><b>${esc(h.name)}:</b> ${(h.arts || []).map(id => { const q = artById(id); return `<button class="tag" data-a="art:${k}:${id}" title="${esc(artText(q))} — kliknij, żeby oddać">${esc(q.name)} →</button>`; }).join(' ') || '<span class="muted">brak artefaktów</span>'}</p>`;
+    const draw = () => { modal(`<h2>Spotkanie</h2>${slotsHTML(rows)}<h3>Artefakty</h3>${arts(a, 0)}${arts(b, 1)}<div class="row"><span class="sep"></span><button class="main" data-a="x">Gotowe</button></div>`, act => {
+      if (act.startsWith('art:')) { const [, k, id] = act.split(':'); if (k === '0') giveArt(a, b, id); else giveArt(b, a, id); draw(); return; }
+      closeModal(); renderPanel(); resolve(); }); bindSlots(rows, draw); };
     draw();
   });
+}
+// plotki w tawernie (jak Gildia Złodziei): ranking partii; im więcej tawern, tym więcej szczegółów
+function rankingHTML() {
+  const ps = G.players.filter(p => p.alive && !p.neutral), info = G.towns.filter(t => t.owner === 0 && t.built.tavern).length;
+  const army = p => G.heroes.filter(h => h.owner === p.id).reduce((v, h) => v + armyValue(h.army), 0) + G.towns.filter(t => t.owner === p.id).reduce((v, t) => v + armyValue(t.garrison), 0);
+  const place = (p, f) => 1 + ps.filter(q => f(q) > f(p)).length;
+  const best = p => G.heroes.filter(h => h.owner === p.id).sort((a, b) => b.level - a.level)[0];
+  const rows = ps.map(p => { const f = FMAP[p.fid], b = best(p); return `<tr><td style="color:${p.color}">${f.symbol} ${esc(f.short)}</td><td>${G.towns.filter(t => t.owner === p.id).length}</td><td>${G.heroes.filter(h => h.owner === p.id).length}</td><td>${place(p, q => q.gold)}.</td><td>${place(p, army)}.</td><td>${info >= 2 || p.id === 0 ? (b ? `${esc(b.name)} (${b.level})` : '—') : '?'}</td></tr>`; }).join('');
+  return `<h3>Sondaż przy barze</h3><table class="rank"><tr><th>Partia</th><th>Miasta</th><th>Bohaterowie</th><th>Złoto</th><th>Armia</th><th>Najlepszy bohater</th></tr>${rows}</table><p class="muted">Miejsca w rankingu, nie liczby. Najlepszych bohaterów rywali zdradzą plotki dopiero z dwóch tawern.</p>`;
 }
 // karta jednostki: nazwa, statystyki, zdolności, aktualne efekty (prawy przycisk / przytrzymanie)
 function infoAt(e) {
@@ -463,7 +476,17 @@ function unitCard(u, o = {}) {
       <h3>Umiejętności</h3><p>${Object.entries(h.skills || {}).map(([id, l]) => `<span class="tag" title="${esc(SKILLN[id].txt(l))}">${esc(SKILLN[id].name)} (${SKILL_LV[l]})</span>`).join(' ') || '<span class="muted">brak</span>'}</p>
       ${Object.keys(h.machines || {}).length ? `<h3>Machiny</h3><p>${Object.keys(h.machines).map(k => `<span class="tag" title="${esc(MACHINES[k].desc)}">${esc(MACHINES[k].name)}</span>`).join(' ')}</p>` : ''}
       <h3>Artefakty</h3><p>${(h.arts || []).map(id => { const a = artById(id); return `<span class="tag" title="${esc(artText(a))}">${esc(a.name)}</span>`; }).join(' ') || '<span class="muted">brak — szukaj ich na mapie</span>'}</p>
-      <div class="row"><span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, () => { closeModal(); dirty = true; });
+      <div class="row">${h.owner === 0 && G.heroes.includes(h) ? '<button data-a="fire">Zwolnij</button>' : ''}<span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, a => {
+        if (a === 'fire') {
+          G.hooks.choose('Zwolnić bohatera?', `${h.name} odejdzie razem z całą armią i artefaktami.`, ['Anuluj', 'Zwolnij']).then(k => {
+            if (k !== 1) return;
+            if (!dismissHero(G, h)) { say('Nie można zwolnić ostatniego bohatera, gdy nie masz żadnego miasta.'); return; }
+            if (sel === h) sel = G.heroes.find(x => x.owner === 0) || null;
+            say(`${h.name} odchodzi „do biznesu”. Rada nadzorcza już czeka.`); plan = null; renderHud(); renderPanel(); dirty = true;
+          });
+          return;
+        }
+        closeModal(); dirty = true; });
     return;
   }
   const s = o.stack, f = FMAP[u.fid], m = f.mods || {}, hero = o.side?.hero;
@@ -526,7 +549,7 @@ function describe(th) {
   const o = th.obj, g = o.guard ? ` Strzeże: ${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name}.` : '';
   if (o.type === 'monster') return `${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name} (${specText(UNITS[o.guard.army[0].uid])}). Stuknij ponownie, aby zaatakować.`;
   const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
-  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
+  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
   return `${what}.${g} Stuknij ponownie, aby iść.`;
 }
 function centerSoft(h) {
@@ -664,7 +687,7 @@ function townScreen(t) {
         <button data-a="buy:${r.id}:1" ${p.gold >= MARKET[r.id][1] ? '' : 'disabled'}>Kup 1</button><button data-a="buy:${r.id}:5" ${p.gold >= 5 * MARKET[r.id][1] ? '' : 'disabled'}>×5</button></div>`).join('')}</div>`;
       if (b.id === 'tavern' && t.built.tavern) {
         const h = heroInTown(G, t), mine = G.heroes.filter(x => x.owner === t.owner), busyL = new Set(mine.filter(x => x.fid === f.id).map(x => x.lid || 0));
-        html += `<p class="quote">${esc(RUMORS[(G.day + t.id) % RUMORS.length])}</p>` + (h && !gateSpot(t) ? '<span class="muted">Brama zablokowana — wyprowadź bohatera, żeby najmować kolejnych.</span>'
+        html += `<p class="quote">${esc(RUMORS[(G.day + t.id) % RUMORS.length])}</p>` + rankingHTML() + (h && !gateSpot(t) ? '<span class="muted">Brama zablokowana — wyprowadź bohatera, żeby najmować kolejnych.</span>'
           : mine.length >= MAXH ? `<span class="muted">Masz już ${MAXH} bohaterów. Więcej się nie zmieści w budżecie partii.</span>`
           : `<p>Najmij bohatera (${ECON.heroCost} zł, przychodzi z małym oddziałem). Bohaterów: ${mine.length}/${MAXH}.</p><div class="grid lgrid">${leaderCards(f, -1, 'hire', i => p.gold < ECON.heroCost || busyL.has(i))}</div>`);
       }

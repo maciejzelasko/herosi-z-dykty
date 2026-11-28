@@ -121,3 +121,6 @@ ul.abil { margin: 4px 0; padding-left: 20px; }
 .sitem .tn { font-size: 11px; line-height: 1.1; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sitem .dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; background: var(--good); border: 1px solid #181425; }
 @media (max-width: 640px) { #side { width: 62px; } .sitem canvas.ico { width: 40px; height: 40px; } .sitem .tn { display: none; } .sidehd { font-size: 10px; } }
+.rank { border-collapse: collapse; width: 100%; font-size: 14px; margin: 4px 0; }
+.rank th, .rank td { padding: 3px 6px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.12); }
+.rank th { color: var(--muted, #8b9bb4); font-weight: 600; }

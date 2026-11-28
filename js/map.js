@@ -1,5 +1,5 @@
 // Mapa przygody: generowanie, tury, ekonomia, AI mapy. Bitwy przez hak G.hooks.battle (UI albo auto).
-import { SKILLS, SIZES, GRAAL, DIFF, UPG, FACTIONS, FMAP, UNITS, NEUTRAL, ECON, BUILDINGS, MINES, WEEKS, MSG, AGENCY, RES, RESN, SITES, SPELLS, ARTS, artText, unitRes, pick, fmt, unitCost } from './data.js';
+import { SKILLS, SIZES, GRAAL, DIFF, UPG, FACTIONS, FMAP, UNITS, NEUTRAL, ECON, BUILDINGS, MINES, WEEKS, MSG, AGENCY, RES, RESN, SITES, SPELLS, ARTS, artById, artText, unitRes, pick, fmt, unitCost } from './data.js';
 import { mulberry, unitStats } from './battle.js';
 import { buyArmy } from './balance.js';
 
@@ -93,7 +93,7 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     const u = pool[Math.floor(r() * pool.length)];
     return { fid: u.fid, army: [{ uid: u.id, count: Math.max(2, Math.round(mul * (500 + near(x, y) * 180) / unitCost(u))) }] };
   };
-  const place = (o) => { const [x, y] = free.pop(); G.objects.push({ id: G.nextId++, x, y, ...o }); return G.objects.at(-1); };
+  const place = (o) => { if (!free.length) return {}; const [x, y] = free.pop(); G.objects.push({ id: G.nextId++, x, y, ...o }); return G.objects.at(-1); };
   const nm = players.length;
   for (let i = 0; i < Math.round((8 + nm * 3) * K); i++) { const m = MINES[i % MINES.length]; const o = place({ type: 'mine', mine: m.id, owner: -1 }); o.guard = guard(o.x, o.y, 1 + i % 3 * 0.4); }
   for (let i = 0; i < Math.round(16 * K); i++) { const o = place({ type: 'gold', amount: 300 + Math.floor(r() * 6) * 100 }); if (r() < 0.3) o.guard = guard(o.x, o.y, 0.6); }
@@ -119,6 +119,11 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     const u = NEUTRAL.units[2 + Math.floor(r() * 5)], o = place({ type: 'agency', uid: u.id, stock: u.growth, owner: -1 });
     o.guard = { fid: 'neutral', army: [{ uid: u.id, count: u.growth * 3 }] };
   }
+  // obiekty z Heroes bez straży na końcu: na ciasnej mapie przepadają one, nie kopalnie
+  for (const [site, n] of [['drzewo', 1], ['ring', 1], ['fontanna', Math.max(1, Math.round(2 * K))], ['grill', Math.max(1, Math.round(2 * K))]]) for (let i = 0; i < n; i++) place({ type: 'site', site, seen: [] });
+  for (let i = 0; i < Math.round(3 * K); i++) place({ type: 'site', site: 'mlyn', seen: [], res: RES[i % RES.length].id });
+  for (let i = 0; i < Math.round(3 * K); i++) place({ type: 'site', site: 'coach', seen: [], skill: SKILLS[Math.floor(r() * SKILLS.length)].id });
+  { const pool = SPELLS.filter(q => q.level <= 2); for (let i = 0; i < Math.round(2 * K); i++) place({ type: 'site', site: 'kapliczka', seen: [], spell: pool[Math.floor(r() * pool.length)].id }); }
   G.fog = new Uint8Array(MW * MH); reveal(G);
   return G;
 }
@@ -256,7 +261,7 @@ export function newDay(G) {
       if (M.id === 'golebie') for (let i = 0; i < Math.round(6 * MW * MH / 1008); i++) { const x = 1 + Math.floor(G.r() * (MW - 2)), y = 1 + Math.floor(G.r() * (MH - 2)); if (passable(G, x, y) && !thingAt(G, x, y) && !G.towns.some(t => Math.abs(t.x - x) + Math.abs(t.y - y) < 4)) G.objects.push({ id: G.nextId++, x, y, type: 'monster', guard: { fid: 'neutral', army: [{ uid: 'golebie', count: 20 + G.day }] } }); }
     }
     if (ev.id === 'debata') for (const o of G.objects) if (o.type === 'monster') o.guard.army[0].count = Math.round(o.guard.army[0].count * 1.25);
-    for (const o of G.objects) if (o.type === 'site' && o.site === 'dotacje') o.taken = false;
+    for (const o of G.objects) if (o.type === 'site' && (o.site === 'dotacje' || o.site === 'mlyn')) o.taken = false;
     for (const t of G.towns) for (const u of FMAP[t.fid].units) if (t.built['d' + u.tier]) t.pool[u.id] = (t.pool[u.id] || 0) + Math.round(weeklyGrowth(t, u) * (ev.id === 'kielbasa' && u.tier === 1 ? 1.5 : 1) * (ev.uid === u.id ? 2 : 1) * (ev.month?.id === 'zaraza' ? 0.5 : ev.month?.id === 'wyz' ? 1.5 : 1));
     for (const o of G.objects) if (o.type === 'agency') o.stock += UNITS[o.uid].growth;
     msg(G, `${ev.name}! ${ev.desc} W miastach nowi rekruci.`);
@@ -327,8 +332,7 @@ export function dig(G, h) {
   h.mp = 0;
   if (G.grail && !G.grail.found && h.x === G.grail.x && h.y === G.grail.y) {
     G.grail.found = true; G.players[h.owner].gold += 5000;
-    for (const k of ['att', 'def', 'luck', 'morale', 'power']) h[k] = (h[k] || 0) + (GRAAL[k] || 0);
-    h.maxMana += GRAAL.mana; h.mana += GRAAL.mana; (h.arts ||= []).push(GRAAL.id);
+    applyArt(h, GRAAL);
     if (G.goal === 'graal' && G.players[h.owner].human) G.over = 'win';
     return 'skarb';
   }
@@ -342,7 +346,7 @@ export function militia(G, t) {
   const u = FMAP[t.fid].units;
   return [{ uid: u[0].id, count: 35 + 3 * G.day }, { uid: u[1].id, count: 12 + G.day }, { uid: u[2].id, count: 4 + (G.day >> 1) }];
 }
-function sideOf(G, h) { return { fid: h.fid, hero: { name: h.name, lid: h.lid || 0, att: h.att, def: h.def, level: h.level, spells: h.spells || [], mana: h.mana || 0, power: (h.power || 1) + sk(h, 'madrosc'), luck: (h.luck || 0) + sk(h, 'fart'), morale: (h.morale || 0) + sk(h, 'przyw'), spd: h.spd || 0, skills: h.skills || {}, machines: h.machines || {} }, army: h.army, human: G.players[h.owner].human, owner: h.owner }; }
+function sideOf(G, h) { return { fid: h.fid, hero: { name: h.name, lid: h.lid || 0, att: h.att, def: h.def, level: h.level, spells: h.spells || [], mana: h.mana || 0, power: (h.power || 1) + sk(h, 'madrosc'), luck: (h.luck || 0) + sk(h, 'fart') + (h.tmp?.luck || 0), morale: (h.morale || 0) + sk(h, 'przyw') + (h.tmp?.morale || 0), spd: h.spd || 0, skills: h.skills || {}, machines: h.machines || {} }, army: h.army, human: G.players[h.owner].human, owner: h.owner }; }
 function gainXp(G, h, xp) {
   h.xp += Math.round(xp);
   while (h.xp >= h.level * 1000) {
@@ -352,6 +356,16 @@ function gainXp(G, h, xp) {
     else { const o = skillOffers(h); if (o.length) learnSkill(h, o[Math.floor(G.r() * o.length)]); }
   }
 }
+// artefakt zmienia cechy bohatera; sign = -1 zdejmuje (oddanie innemu bohaterowi)
+function applyArt(h, a, sign = 1) {
+  for (const k of ['att', 'def', 'luck', 'morale', 'power', 'spd']) if (a[k]) h[k] = (h[k] || 0) + sign * a[k];
+  if (a.mp) { h.mpMax += sign * a.mp; h.mp = Math.max(0, h.mp + sign * a.mp); }
+  if (a.mana) { h.maxMana += sign * a.mana; h.mana = Math.max(0, Math.min(h.maxMana, h.mana + sign * a.mana)); }
+  if (sign > 0) (h.arts ||= []).push(a.id); else h.arts.splice(h.arts.indexOf(a.id), 1);
+}
+export function giveArt(from, to, id) { const a = artById(id); if (!a || !(from.arts || []).includes(id)) return false; applyArt(from, a, -1); applyArt(to, a); return true; }
+const freeArt = G => ARTS.find(a => !G.heroes.some(x => (x.arts || []).includes(a.id)) && !G.objects.some(q => q.type === 'art' && q.art === a.id));
+export function dismissHero(G, h) { if (G.heroes.filter(x => x.owner === h.owner).length + G.towns.filter(t => t.owner === h.owner).length < 2) return false; killHero(G, h); return true; }
 function killHero(G, h) { G.heroes.splice(G.heroes.indexOf(h), 1); }
 function checkElim(G) {
   for (const p of G.players) if (p.alive && !G.towns.some(t => t.owner === p.id) && !G.heroes.some(h => h.owner === p.id)) {
@@ -386,9 +400,10 @@ async function fight(G, h, def) {
     const other = [attSide, defSide][1 - i].owner;
     if (s.strike && other >= 0) G.players[other].strike = true;
   });
-  h.mana = res.sides[0].mana ?? h.mana;
+  h.mana = res.sides[0].mana ?? h.mana; h.tmp = null; // fontanna i grill działają do najbliższej bitwy
   const defHero = def.kind === 'hero' ? def.obj : def.kind === 'town' ? heroInTown(G, def.obj) : null;
   if (defHero && res.sides[1].mana !== undefined) defHero.mana = res.sides[1].mana;
+  if (defHero) defHero.tmp = null;
   // ucieczka: bohater znika z mapy (do ponownego najęcia), armia przepada; kapitulacja: płaci połowę wartości armii i wraca z nią do miasta
   const flee = (hero, army) => {
     const p = G.players[hero.owner];
@@ -471,16 +486,14 @@ export async function interact(G, h, th) {
   }
   if (o.type === 'bank') {
     const got = [`${o.gold} zł`, `5 ${RESN[o.res].icon}`]; p.gold += o.gold; p.res[o.res] = (p.res[o.res] || 0) + 5;
-    if (o.art) { const a = ARTS.find(a => !G.heroes.some(x => (x.arts || []).includes(a.id)) && !G.objects.some(q => q.type === 'art' && q.art === a.id)); if (a) { for (const k of ['att', 'def', 'luck', 'morale', 'power', 'spd']) if (a[k]) h[k] = (h[k] || 0) + a[k]; if (a.mp) h.mpMax += a.mp; if (a.mana) { h.maxMana += a.mana; h.mana += a.mana; } (h.arts ||= []).push(a.id); got.push(a.name); } }
+    if (o.art) { const a = freeArt(G); if (a) { applyArt(h, a); got.push(a.name); } }
     G.objects.splice(G.objects.indexOf(o), 1); gainXp(G, h, 600);
     if (p.human) msg(G, `Skarbiec Partii splądrowany: ${got.join(', ')}.`);
     h.x = o.x; h.y = o.y; return true;
   }
   if (o.type === 'art') {
     const a = ARTS.find(a => a.id === o.art);
-    for (const k of ['att', 'def', 'luck', 'morale', 'power', 'spd']) if (a[k]) h[k] = (h[k] || 0) + a[k];
-    if (a.mp) { h.mpMax += a.mp; h.mp += a.mp; } if (a.mana) { h.maxMana += a.mana; h.mana += a.mana; }
-    (h.arts ||= []).push(a.id); G.objects.splice(G.objects.indexOf(o), 1);
+    applyArt(h, a); G.objects.splice(G.objects.indexOf(o), 1);
     if (p.human) msg(G, `Artefakt: ${a.name} (${artText(a)}).`);
     h.x = o.x; h.y = o.y; return true;
   }
@@ -507,7 +520,7 @@ export async function interact(G, h, th) {
       if (!ok) { if (p.human) await G.hooks.info?.(S.name, `Poseł prosi: ${txt}. Wróć, gdy spełnisz prośbę.`); return false; }
       if (q.kind === 'res') p.res[q.res] -= q.n; if (q.kind === 'gold') p.gold -= q.n;
       o.done = true; p.gold += o.reward.gold; gainXp(G, h, o.reward.xp);
-      let art = null; if (o.reward.art) { art = ARTS.find(a => !G.heroes.some(x => (x.arts || []).includes(a.id)) && !G.objects.some(z => z.type === 'art' && z.art === a.id)); if (art) { for (const k of ['att', 'def', 'luck', 'morale', 'power', 'spd']) if (art[k]) h[k] = (h[k] || 0) + art[k]; if (art.mp) h.mpMax += art.mp; if (art.mana) { h.maxMana += art.mana; h.mana += art.mana; } (h.arts ||= []).push(art.id); } }
+      const art = o.reward.art ? freeArt(G) : null; if (art) applyArt(h, art);
       if (p.human) await G.hooks.info?.(S.name, `Prośba spełniona (${txt}). Nagroda: ${[o.reward.gold ? o.reward.gold + ' zł' : '', o.reward.xp + ' doświadczenia', art ? art.name : ''].filter(Boolean).join(', ')}. Poseł zapewnia, że to nie łapówka, tylko „dieta”.`);
       return false;
     }
@@ -522,6 +535,21 @@ export async function interact(G, h, th) {
       if (p.human) msg(G, mine >= MAXH ? `Areszt: masz już ${MAXH} bohaterów — więcej partia nie utrzyma. Wróć, gdy ktoś odejdzie.` : 'Areszt: wokół celi nie ma wolnego miejsca — odsuń bohaterów.'); return false;
     }
     if (o.site === 'obelisk' && !(p.obelisks ||= []).includes(o.id)) { p.obelisks.push(o.id); got = `mapa skarbu odsłonięta w ${p.obelisks.length}/6`; if (p.human) G.hooks.puzzle?.(); }
+    if (o.site === 'mlyn' && !o.taken) { const n = 3 + Math.floor(G.r() * 3); o.taken = true; p.res[o.res] = (p.res[o.res] || 0) + n; got = `+${n} ${RESN[o.res].icon}`; }
+    if (o.site === 'drzewo' && once(h.id)) { gainXp(G, h, h.level * 1000 - h.xp); got = `poziom ${h.level}`; }
+    if (o.site === 'fontanna' && !h.tmp?.luck) { (h.tmp ||= {}).luck = 1; got = '+1 szczęścia do najbliższej bitwy'; }
+    if (o.site === 'grill' && !h.tmp?.morale) { (h.tmp ||= {}).morale = 1; got = '+1 morale do najbliższej bitwy'; }
+    if (o.site === 'coach' && !o.seen.includes(h.id)) {
+      const n = SKILLS.find(k => k.id === o.skill).name;
+      if (sk(h, o.skill)) got = `${n} — ${h.name} już to umie, trener tylko się uśmiecha`;
+      else if (Object.keys(h.skills || {}).length >= 8) got = `${n} — w głowie nie ma już miejsca (8 umiejętności)`;
+      else { o.seen.push(h.id); learnSkill(h, o.skill); got = `nowa umiejętność: ${n}`; }
+    }
+    if (o.site === 'kapliczka' && !(h.spells ||= []).includes(o.spell)) { h.spells.push(o.spell); got = `nowy czar: ${SPELLS.find(q => q.id === o.spell).name}`; }
+    if (o.site === 'ring' && once(h.id)) {
+      const k = p.human ? await G.hooks.choose?.(S.name, 'Promotor gali proponuje kontrakt. Czego się uczysz?', ['+2 atak (cios z obrotu)', '+2 obrona (unik przed pytaniem)']) : h.def < h.att ? 1 : 0;
+      if (k === 1) { h.def += 2; got = '+2 obrona'; } else { h.att += 2; got = '+2 atak'; }
+    }
     if (o.site === 'dotacje' && !o.taken) { o.taken = true; p.gold += 800; p.res.beton += 3; got = '+800 zł i 3 🧱'; }
     if (p.human) msg(G, got ? `${S.name}: ${got}.` : `${S.name}: ${pick(['Zamknięte, wróć w przyszłym tygodniu.', 'Już tu byłeś. Pani w okienku pamięta.', 'Brak wolnych terminów.'], G.r)}`);
     return false;
@@ -599,7 +627,8 @@ export async function aiTurn(G, p, onStep) {
           : o.type === 'bank' ? o.gold * 1.5
           : o.type === 'site' && o.site === 'areszt' ? (o.freed || G.heroes.filter(x => x.owner === p.id).length >= MAXH ? 0 : 4000)
           : o.type === 'site' && o.site === 'quest' ? (o.done || !(o.quest.kind === 'level' ? h.level >= o.quest.n : o.quest.kind === 'army' ? my >= o.quest.n : o.quest.kind === 'gold' ? p.gold >= o.quest.n + 3000 : (p.res[o.quest.res] || 0) >= o.quest.n) ? 0 : o.reward.gold + 2000)
-          : o.type === 'site' ? ({ silownia: 1500, kurs: 1500, sondaz: 1200, rowery: 0, dotacje: o.taken ? 0 : 1600 }[o.site] * (o.seen.includes(h.id) && o.site !== 'dotacje' ? 0 : 1))
+          : o.type === 'site' ? ({ silownia: 1500, kurs: 1500, sondaz: 1200, rowery: 0, dotacje: o.taken ? 0 : 1600, mlyn: o.taken ? 0 : 1200, drzewo: 2500, ring: 2500,
+              fontanna: h.tmp?.luck ? 0 : 400, grill: h.tmp?.morale ? 0 : 400, coach: sk(h, o.skill) || Object.keys(h.skills || {}).length >= 8 ? 0 : 1200, kapliczka: (h.spells || []).includes(o.spell) ? 0 : 1000 }[o.site] || 0) * (o.seen.includes(h.id) && !['dotacje', 'mlyn'].includes(o.site) ? 0 : 1)
           : o.type === 'monster' ? armyValue(o.guard.army) * 0.4
           : o.type === 'agency' ? Math.min(p.gold, o.stock * unitCost(UNITS[o.uid])) * 0.5 + (o.owner === p.id ? 0 : 1500)
           : o.amount;

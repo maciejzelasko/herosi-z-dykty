@@ -21,6 +21,8 @@ node js/balance.js 144
 - 7 frakcji, każda z 6 jednostkami (plus wersje 2.0) i 8 przywódcami z własnymi umiejętnościami
 - Tawerna (do 3 bohaterów), areszt z więźniami do uwolnienia, zdobywanie miast, panel boczny z bohaterami i miastami
 - mapa przygody z mgłą wojny, kopalniami, surowcami, artefaktami, obeliskami i Złotym Kontraktem
+- obiekty do odwiedzenia jak w Heroes: wiatrak (surowce co tydzień), szkolenie z coachingu (umiejętność), kapliczka (czar), drzewo wiedzy (poziom), ring (atak lub obrona), fontanna i grill (szczęście i morale do bitwy)
+- wymiana artefaktów przy spotkaniu bohaterów, zwalnianie bohaterów, sondaż przy barze w tawernie (ranking partii)
 - miasta z budową, siedliskami, Sztabem Wyborczym (czary), bazarem i warsztatem
 - bitwy na heksach: czary, morale, szczęście, machiny wojenne, oblężenia
 - poziomy trudności, rozmiary map, warunki zwycięstwa, zapis gry, dźwięk i muzyka

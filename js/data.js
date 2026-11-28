@@ -466,7 +466,7 @@ export const SPEC = {
 // opis umiejętności przywódcy z liczbami (parametry: ABIL + nadpisania leader.p)
 export function abilityText(L) {
   const P = { ...ABIL[L.ability], ...L.p };
-  return L.abilityDesc.replace(/\{(\w+)\}/g, (_, k) => k === 'pct' ? Math.round(P.pct * 100) : Math.round(P[k]));
+  return L.abilityDesc.replace(/\{(\w+)\}/g, (_, k) => k === 'pct' ? Math.round(P.pct * 100) : String(Math.round(P[k] * 10) / 10).replace('.', ',')); // ułamki z balansu: jedno miejsce po przecinku
 }
 export const specText = u => Object.keys(u.sp).map(k => SPEC[k]).filter(Boolean).join(', ');
 
@@ -664,6 +664,13 @@ export const SITES = {
   quest: { name: 'Biuro Poselskie', desc: 'Poseł ma prośbę. Spełnij ją, a sowicie się odwdzięczy (z publicznych pieniędzy).' },
   areszt: { name: 'Areszt Śledczy', desc: 'Siedzi tu polityk „w trakcie wyjaśnień”. Uwolnij go, a dołączy do ciebie.' },
   obelisk: { name: 'Słup z Mapą Skarbu', desc: 'Odsłania kawałek mapy, na której zakopano Złoty Kontrakt Rządowy.' },
+  mlyn: { name: 'Wiatrak z Dopłat', desc: 'Co tydzień kilka sztuk surowca dla pierwszego, kto przyjdzie.' },
+  coach: { name: 'Szkolenie z Coachingu', desc: 'Trener motywacyjny uczy jednej umiejętności (raz na bohatera).' },
+  kapliczka: { name: 'Kapliczka Przydrożna', desc: 'Uczy jednego czaru (raz na bohatera).' },
+  drzewo: { name: 'Drzewo Wiedzy z Wikipedii', desc: '+1 poziom doświadczenia (raz na bohatera).' },
+  ring: { name: 'Ring Gali Freak-Fightów', desc: '+2 atak albo +2 obrona, do wyboru (raz na bohatera).' },
+  fontanna: { name: 'Fontanna Życzeń', desc: '+1 szczęścia do najbliższej bitwy.' },
+  grill: { name: 'Grill u Sołtysa', desc: '+1 morale do najbliższej bitwy.' },
 };
 
 // tygodnie mają efekty (jak „Tydzień Gryfa” w Heroes, tylko głupsze)
