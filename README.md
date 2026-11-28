@@ -25,5 +25,6 @@ node js/balance.js 144
 - wymiana artefaktów przy spotkaniu bohaterów, zwalnianie bohaterów, sondaż przy barze w tawernie (ranking partii)
 - miasta z budową, siedliskami, Sztabem Wyborczym (czary), bazarem i warsztatem
 - bitwy na heksach: czary, morale, szczęście, machiny wojenne, umiejętność Taktyka (rozstawianie przed bitwą)
+- duże jednostki (wszystkie pojazdy) zajmują 2 heksy, jak w Heroes 3
 - oblężenia: mury, brama, koparka, baszty (z Fosą i Basztami Narożnymi trzy), fosa zatrzymująca oblegających, czar Remont Drogowy
 - poziomy trudności, rozmiary map, warunki zwycięstwa, zapis gry, dźwięk i muzyka

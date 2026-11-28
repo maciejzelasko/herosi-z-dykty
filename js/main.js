@@ -2,7 +2,7 @@
 import { SKILLS, SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, GRAAL, DIFF, artById, UPG, abilityText, SPELLS, SPELLN, ARTS, artText, MARKET, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText, buildingName, buildingDesc } from './data.js';
 import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js';
 import { questText } from './map.js';
-import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat } from './battle.js';
+import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
 import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero } from './map.js';
 import { testBalansu } from './balance.js';
@@ -14,6 +14,9 @@ const T = TS;
 let RES = 2; const TOP = 16, SIDE = 10; // RES: piksele płótna na piksel logiczny (32 na pole), dobierane do ekranu; TOP: margines nad polem bitwy na wysokie jednostki
 // heks (x,y) → pozycja „pudełka” 32×32 jednostki w jednostkach pola (×T = piksele logiczne)
 const vis = (x, y) => ({ x: x + (y & 1) * 0.5, y: (y * HEX.ry + 2) / T });
+// pozycja rysowania oddziału: duży stoi między głową a ogonem
+const svis = (st, x = st.x, y = st.y) => { const v = vis(x, y); if (st?.u.sp.big) v.x += st.side ? 0.5 : -0.5; return v; };
+const stById = id => BT.b.stacks.find(q => q.id === id);
 const bTop = () => screen === 'battle' ? TOP : 0, bSide = () => screen === 'battle' ? SIDE : 0;
 let screen = 'menu', G = null, sel = null, plan = null, cam = { x: 0, y: 0 }, busy = false, dirty = true;
 let V = { lw: 200, lh: 150, scale: 2, css: 2, dpr: 1, ox: 0, oy: 0 }; // scale: piksele urządzenia na piksel grafiki
@@ -768,7 +771,7 @@ function interactiveBattle(b, hs, cfg) {
   return new Promise(async resolve => {
     const prev = screen;
     BT = { b, hs, auto: false, pos: {}, anim: null, wait: null, flash: null, hover: null, bg: null, seed: cfg.seed, terrain: cfg.terrain || 'grass', hits: {}, parts: [] };
-    b.stacks.forEach(s => BT.pos[s.id] = vis(s.x, s.y));
+    b.stacks.forEach(s => BT.pos[s.id] = svis(s));
     screen = 'battle'; layout(); renderHud();
     const names = cfg.sides.map(s => s.hero?.name || (s.neutral ? 'Niezrzeszeni' : 'Garnizon'));
     say(`Bitwa${cfg.place ? ' o ' + cfg.place : ''}: ${names[0]} kontra ${names[1]}!`);
@@ -811,7 +814,7 @@ function deployTap(h) {
   if (t && t.side === BT.hs && (!D.sel || D.sel === t)) { D.sel = D.sel === t ? null : t; dirty = true; return; }
   if (!D.sel) return;
   if (!deploy(b, D.sel.id, h.x, h.y)) { say('Tu nie można postawić oddziału.'); return; }
-  for (const q of b.stacks) BT.pos[q.id] = vis(q.x, q.y);
+  for (const q of b.stacks) BT.pos[q.id] = svis(q);
   D.sel = null; dirty = true;
 }
 function renderBattlePanel() {
@@ -871,7 +874,7 @@ function battleTap(lx, ly) {
   if (t && t.side !== s.side) {
     if (canShoot(b, s)) return doAction({ type: 'shoot', target: t.id });
     // pole ataku: kierunek wskazany miejscem stuknięcia w polu celu, inaczej najbliższe
-    const opts = hexNb(tx, ty).filter(([x, y]) => R.has(`${x},${y}`)).map(([x, y]) => ({ x, y, d: near(x, y) + (h.n < 0.35 ? R.get(`${x},${y}`).d * 40 : 0) }));
+    const opts = attackSpots(b, s, t, R).map(o => ({ x: o.x, y: o.y, d: near(o.x, o.y) + (h.n < 0.35 ? o.d * 40 : 0) }));
     if (!opts.length) { say('Za daleko! Nawet na hulajnodze.'); return; }
     opts.sort((a, c) => a.d - c.d); // stuknięcie przy krawędzi celu wybiera stronę ataku, w środku — najkrótszą drogę
     return doAction({ type: 'attack', target: t.id, from: { x: opts[0].x, y: opts[0].y } });
@@ -901,12 +904,12 @@ async function play(ev) {
   const fast = BT.auto ? 0.4 : 1;
   for (const e of ev) {
     if (e.t === 'move' && e.fly) {
-      const p = BT.pos[e.id], f0 = vis(e.from.x, e.from.y), to = vis(e.path.at(-1).x, e.path.at(-1).y); await tween(260 * fast, k => { p.x = f0.x + (to.x - f0.x) * k; p.y = f0.y + (to.y - f0.y) * k - Math.sin(k * Math.PI) * 0.6; });
+      const p = BT.pos[e.id], st = stById(e.id), f0 = svis(st, e.from.x, e.from.y), to = svis(st, e.path.at(-1).x, e.path.at(-1).y); await tween(260 * fast, k => { p.x = f0.x + (to.x - f0.x) * k; p.y = f0.y + (to.y - f0.y) * k - Math.sin(k * Math.PI) * 0.6; });
     } else if (e.t === 'move') {
-      const p = BT.pos[e.id], pts = [e.from, ...e.path].map(q => vis(q.x, q.y));
+      const p = BT.pos[e.id], st = stById(e.id), pts = [e.from, ...e.path].map(q => svis(st, q.x, q.y));
       for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], c = pts[i]; await tween(70 * fast, k => { p.x = a.x + (c.x - a.x) * k; p.y = a.y + (c.y - a.y) * k; }); }
     } else if (e.t === 'push') {
-      const p = BT.pos[e.id], f0 = vis(e.from.x, e.from.y), to = vis(e.to.x, e.to.y); await tween(250 * fast, k => { p.x = f0.x + (to.x - f0.x) * k; });
+      const p = BT.pos[e.id], st = stById(e.id), f0 = svis(st, e.from.x, e.from.y), to = svis(st, e.to.x, e.to.y); await tween(250 * fast, k => { p.x = f0.x + (to.x - f0.x) * k; });
       floatAt(e.id, `-${e.dmg}`, PAL.orange);
     } else if (e.t === 'attack' || e.t === 'retal' || e.t === 'shoot') {
       sfx(e.t === 'shoot' ? 'shoot' : 'hit');
@@ -939,7 +942,7 @@ function burst(p, n, colors, vy0 = -1) {
   if (!p || !BT) return;
   for (let i = 0; i < n; i++) BT.parts.push({ x: (p.x + 0.5) * T, y: (p.y + 0.5) * T, vx: (Math.random() - 0.5) * 2.4, vy: vy0 - Math.random() * 1.5, c: PAL[colors[i % colors.length]] || colors[i % colors.length], t: 30 + Math.random() * 20 });
 }
-function b_sync() { for (const s of BT.b.stacks) BT.pos[s.id] = vis(s.x, s.y); dirty = true; }
+function b_sync() { for (const s of BT.b.stacks) BT.pos[s.id] = svis(s); dirty = true; }
 function floatAt(id, txt, color) { const p = BT.pos[id]; if (p) float((p.x + 0.5) * T, (p.y + 0.2) * T, txt, color); }
 
 const UK = 1.5; let US = 3; // jednostki w bitwie: sprite 3× rysowany 1,5× większy od pola (jak w Heroes wystają ponad pole)
@@ -957,8 +960,8 @@ function drawBattle() {
     const R = reach(b, s), mk = hexMark('yellow', false, RES), at = (img, x, y) => { const v = vis(x, y); blit(pc, img, v.x * T, v.y * T - 2); };
     for (const k of R.keys()) { const [x, y] = k.split(',').map(Number); if (x !== s.x || y !== s.y) at(mk, x, y); }
     for (const e of alive(b, 1 - s.side)) {
-      const hit = canShoot(b, s) || [...R.keys()].some(k => { const [x, y] = k.split(',').map(Number); return hexDist(x, y, e.x, e.y) === 1; });
-      if (hit) at(hexMark('red', true, RES), e.x, e.y);
+      const hit = canShoot(b, s) || attackSpots(b, s, e, R).length > 0;
+      if (hit) for (const [cx, cy] of cellsOf(e)) at(hexMark('red', true, RES), cx, cy);
     }
   }
   if (BT.targeting && s) { const sp = SPELLN[BT.targeting]; for (const q of alive(b)) if ((sp.target === 'any' || (sp.target === 'enemy') === (q.side !== s.side)) && !(q.side !== s.side && q.u.sp.immune)) { const v = vis(q.x, q.y); blit(pc, hexMark('cyan', true, RES), v.x * T, v.y * T - 2); } }
@@ -977,11 +980,13 @@ function drawBattle() {
     const p = BT.pos[st.id], x = Math.round(p.x * T * RES) / RES, y = Math.round(p.y * T * RES) / RES, fl = st.side === 1;
     // podstawka w kolorze strony: od razu widać, kto jest czyj
     blit(pc, shadowSprite(RES), x + 3, y + 24);
-    pc.beginPath(); pc.ellipse(x + 16, y + 27.5, 14, 4.5, 0, 0, 7);
+    pc.beginPath(); pc.ellipse(x + 16, y + 27.5, st.u.sp.big ? 26 : 14, 4.5, 0, 0, 7);
     pc.fillStyle = fl ? '#a2263355' : '#124e8955'; pc.fill();
     pc.lineWidth = st === s ? 2 : 1.5; pc.strokeStyle = st === s ? PAL.yellow : fl ? PAL.red : PAL.cyan; pc.stroke();
     const shake = now - (BT.hits[st.id] || 0) < 160 ? 2 : 0;
-    unitAt(shake ? hitSprite(st.u, fl, US) : unitSprite(st.u, fl, US), x + (shake && (now >> 5) % 2 ? 1 : -1) * shake / 2, y + (st === s ? bob : 0));
+    const img = shake ? hitSprite(st.u, fl, US) : unitSprite(st.u, fl, US), jx = (shake && (now >> 5) % 2 ? 1 : -1) * shake / 2;
+    if (st.u.sp.big) { const w = img.width / (img.S || 1) * UK, h = img.height / (img.S || 1) * UK; blit(pc, img, x - 8 + w / 2 - w * 0.7 + jx, y - 16 + h - h * 1.4 + (st === s ? bob : 0), UK * 1.4); } // duży: 1,4× większy, stoi na dwóch polach
+    else unitAt(img, x + jx, y + (st === s ? bob : 0));
   }
   if (s || Object.keys(BT.hits).length) dirty = true;
   if (BT.shot) { const sp = projectileSprite(BT.shot.uid, RES), w = sp.width / sp.S, h = sp.height / sp.S; blit(pc, sp, BT.shot.x * T + 16 - w * 0.75, BT.shot.y * T + 8 - h * 0.75, 1.5); if (Math.random() < 0.6) BT.parts.push({ x: BT.shot.x * T + 16, y: BT.shot.y * T + 8, vx: 0, vy: 0, c: PAL.lgray, t: 12 }); }

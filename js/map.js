@@ -93,7 +93,7 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     const u = pool[Math.floor(r() * pool.length)];
     return { fid: u.fid, army: [{ uid: u.id, count: Math.max(2, Math.round(mul * (500 + near(x, y) * 180) / unitCost(u))) }] };
   };
-  const place = (o) => { if (!free.length) return {}; const [x, y] = free.pop(); G.objects.push({ id: G.nextId++, x, y, ...o }); return G.objects.at(-1); };
+  const place = (o) => { if (!free.length) return { x: 1, y: 1 }; const [x, y] = free.pop(); G.objects.push({ id: G.nextId++, x, y, ...o }); return G.objects.at(-1); };
   const nm = players.length;
   for (let i = 0; i < Math.round((8 + nm * 3) * K); i++) { const m = MINES[i % MINES.length]; const o = place({ type: 'mine', mine: m.id, owner: -1 }); o.guard = guard(o.x, o.y, 1 + i % 3 * 0.4); }
   for (let i = 0; i < Math.round(16 * K); i++) { const o = place({ type: 'gold', amount: 300 + Math.floor(r() * 6) * 100 }); if (r() < 0.3) o.guard = guard(o.x, o.y, 0.6); }

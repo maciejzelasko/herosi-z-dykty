@@ -34,7 +34,7 @@ export function U(id, name, tier, o = {}) {
   att += o.a || 0; def += o.d || 0; hp *= o.hp || 1; min *= o.dmg || 1; max *= o.dmg || 1;
   return {
     id, name, tier, hp: Math.round(hp), att, def, min: Math.max(1, Math.round(min)), max: Math.max(1, Math.round(max)),
-    spd, shots: o.r ? 10 : 0, cost: b.cost, growth: b.growth, sp: o.sp || {}, spr: o.spr, desc: o.desc || '',
+    spd, shots: o.r ? 10 : 0, cost: b.cost, growth: b.growth, sp: { ...o.sp, ...(o.spr?.k === 'v' ? { big: 1 } : {}) }, spr: o.spr, desc: o.desc || '', // pojazdy (spr.k = 'v') zajmują 2 heksy
   };
 }
 
@@ -117,7 +117,7 @@ export const FACTIONS = [
     capital: 'Brukselka', town: 'glass', wall: 'glass',
     desc: 'W Brukselce każdy krzak ma dopłatę, a każda dopłata ma krzak. Wojny wygrywają formularzem w trzech egzemplarzach i dochodem, którego zazdrości nawet kantor u szwagra.',
     trait: 'Dopłaty: +{income}% dochodu złota.',
-    mods: { income: 1.1, cost: 0.965 },
+    mods: { income: 1.1, cost: 0.966 },
     leaders: [
       {
         name: 'Pan z Brukseli', ability: 'fundusze', abilityName: 'Fundusze Unijne', quote: '„Na to też jest program operacyjny!”',
@@ -174,7 +174,7 @@ export const FACTIONS = [
     capital: 'Gaśnicowo', town: 'fire', wall: 'brick',
     desc: 'Dla Frontu wszystko jest prowokacją, a na każdą prowokację jest gaśnica. Piana gasi pociski, argumenty i — przy okazji — świeczki na torcie.',
     trait: 'Piana ochronna: −{ranged}% obrażeń od pocisków i artylerii, mocniejsze mury.',
-    mods: { rangedTaken: 0.45 },
+    mods: { rangedTaken: 0.47 },
     leaders: [
       {
         name: 'Poseł z Gaśnicą', ability: 'gaszenie', abilityName: 'Wielkie Gaszenie', quote: '„Wszystko jest prowokacją!”',
@@ -231,7 +231,7 @@ export const FACTIONS = [
     capital: 'Nowogrodzka', town: 'villa', wall: 'fence',
     desc: 'Żelazny elektorat. Nie ruszy się z miejsca, chyba że do urny albo po przelew. Piechota przetrwa wszystko — nawet trzygodzinne orędzie z powtórką.',
     trait: 'Żelazny elektorat: +{hp}% życia wszystkich jednostek.',
-    mods: { hp: 1.19 },
+    mods: { hp: 1.215 },
     leaders: [
       {
         name: 'Prezes z Kotem', ability: 'oredzie', abilityName: 'Orędzie', quote: '„Kot się nie myli. Ja też nie.”',
@@ -288,7 +288,7 @@ export const FACTIONS = [
     capital: 'Manifestowo', town: 'tent', wall: 'placard',
     desc: 'Szybsze niż ustawa uchwalana w nocy. Siostrzeństwo, rowery i transparenty z hasłami, których nie da się przeczytać z daleka, ale wszyscy i tak wiedzą, o co chodzi.',
     trait: 'Masa krytyczna: +{spd} szybkości wszystkich jednostek, bohaterka chodzi dalej.',
-    mods: { spd: 2, cost: 0.9 },
+    mods: { spd: 2, cost: 0.912 },
     leaders: [
       {
         name: 'Przewodnicząca Strajku', ability: 'siostrzenstwo', abilityName: 'Siostrzeństwo', quote: '„Siostry, na barykady! I weźcie termosy.”',
@@ -345,7 +345,7 @@ export const FACTIONS = [
     capital: 'Foliowo', town: 'dome', wall: 'foil',
     desc: 'Foliowo nie ma zasięgu i jest z tego dumne. Leczą się olejkami, a fejki — oraz pociski — odbijają się od folii aluminiowej. Podobno. Tak mówił jeden pan na filmiku.',
     trait: 'Olejki: oddziały regenerują {regen}% życia na turę.',
-    mods: { regen: 0.03, cost: 1.045 },
+    mods: { regen: 0.03, cost: 1.01 },
     leaders: [
       {
         name: 'Doktor z YouTube', ability: 'badania', abilityName: 'Własne Badania', quote: '„Zrób własne badania!”',
@@ -458,6 +458,7 @@ export const FACTIONS = [
 
 // Opisy zdolności jednostek
 export const SPEC = {
+  big: 'duży: zajmuje 2 pola',
   unlimRetal: 'oddaje każdy cios', noRetal: 'wróg nie oddaje', fly: 'lata nad przeszkodami', double: 'atakuje dwa razy', shoot2: 'strzela dwa razy',
   line: 'trafia też oddział za celem', sweep: 'bije wszystkich wokół', splash: 'strzał obszarowy', stun: '25% szans, że cel straci turę',
   drain: 'wysysa życie', regen: 'leczy się co turę', charge: 'rozbieg: +6% obrażeń za pole', weaken: 'obniża atak celu o 3',

@@ -32,7 +32,10 @@ export const stackValue = s => s.count * s.u.cost;
 // przywódca strony (bohater nosi indeks lid) i parametry jego umiejętności (leader.p nadpisuje ABIL)
 export const leaderOf = sd => { const f = FMAP[sd.fid]; return f.leaders?.[sd.hero?.lid || 0] || f.leader; };
 const abilP = L => ({ ...ABIL[L.ability], ...L.p });
-const dist = (a, b) => hexDist(a.x, a.y, b.x, b.y);
+// duże jednostki (jak w Heroes): głowa na (x,y), ogon pole za nią (w stronę własnej krawędzi)
+export const cellsOf = (s, x = s.x, y = s.y) => s.u.sp.big ? [[x, y], [x + (s.side ? 1 : -1), y]] : [[x, y]];
+const dist = (a, b) => { let m = 99; for (const [ax, ay] of cellsOf(a)) for (const [bx, by] of cellsOf(b)) m = Math.min(m, hexDist(ax, ay, bx, by)); return m; };
+export const stackDist = dist;
 
 // sides: [{fid, hero:{name,att,def,level}|null, army:[{uid,count}], human, owner}]
 export function createBattle({ sides, siege = null, seed = 1, obstacles = true, terrain = 'grass' }) {
@@ -56,7 +59,7 @@ export function createBattle({ sides, siege = null, seed = 1, obstacles = true, 
     army.forEach((a, i) => {
       const y = Math.min(ROWS - 1, Math.round((i + 0.5) * ROWS / army.length - 0.5));
       const u = unitStats(a.uid); if (sd.hero?.spd) u.spd += sd.hero.spd; // artefakt: szybkość armii
-      b.stacks.push({ id: b.nextId++, side, uid: a.uid, u, count: a.count, start: a.count, orig: a.count, hpTop: u.hp, x: side ? COLS - 1 : 0, y, retal: false, shots: u.shots, stun: 0, defending: false, waited: false });
+      b.stacks.push({ id: b.nextId++, side, uid: a.uid, u, count: a.count, start: a.count, orig: a.count, hpTop: u.hp, x: side ? COLS - 1 - (u.sp.big ? 1 : 0) : (u.sp.big ? 1 : 0), y, retal: false, shots: u.shots, stun: 0, defending: false, waited: false });
     });
   });
   const tz = tacticsZone(b); if (tz) autoDeploy(b, tz.side, tz.cols);
@@ -76,35 +79,39 @@ export function tacticsZone(b) {
 // komputer: piechota wychodzi do przodu, strzelcy zostają z tyłu
 function autoDeploy(b, side, cols) {
   for (const s of b.stacks.filter(q => q.side === side && !q.u.shots)) {
-    for (let k = cols - 1; k > 0; k--) { const x = side ? COLS - 1 - k : k; if (tacticsZone(b).ok(x, s.y) && !b.obst.has(`${x},${s.y}`) && !stackAt(b, x, s.y)) { s.x = x; break; } }
+    for (let k = cols - 1; k > 0; k--) { const x = side ? COLS - 1 - k : k; if (cellsOf(s, x, s.y).every(([cx, cy]) => tacticsZone(b).ok(cx, cy)) && fits(b, s, x, s.y)) { s.x = x; break; } }
   }
 }
 export function deploy(b, id, x, y) {
   const tz = tacticsZone(b), s = b.stacks.find(q => q.id === id);
-  if (!tz || !s || s.side !== tz.side || !tz.ok(x, y) || b.obst.has(`${x},${y}`) || wallAt(b, x, y)) return false;
-  const o = stackAt(b, x, y); if (o && o.side !== s.side) return false;
-  if (o) { o.x = s.x; o.y = s.y; } // zamiana miejscami
+  if (!tz || !s || s.side !== tz.side || !cellsOf(s, x, y).every(([cx, cy]) => cx >= 0 && cx < COLS && tz.ok(cx, cy))) return false;
+  const o = stackAt(b, x, y);
+  if (o && o !== s && !o.u.sp.big && !s.u.sp.big && o.side === s.side) { o.x = s.x; o.y = s.y; s.x = x; s.y = y; return true; } // zamiana miejscami
+  if (!fits(b, s, x, y)) return false;
   s.x = x; s.y = y; return true;
 }
 // fosa: pole przed murem (poza bramą); oblegający muszą się w niej zatrzymać i dostają obrażenia
 export const isMoat = (b, x, y) => !!(b.walls?.moat && x === b.walls.x - 1 && !b.walls.segs[y].gate);
 function moatHurt(b, s) {
-  if (s.side !== 0 || !isMoat(b, s.x, s.y) || s.count <= 0) return;
+  if (s.side !== 0 || !inMoat(b, s) || s.count <= 0) return;
   const d = b.walls.moat, before = s.count; setHp(s, hpTotal(s) - d);
   b.ev.push({ t: 'msg', text: 'Fosa! Ktoś wpadł do szamba po remoncie.' }, { t: 'splash', target: s.id, dmg: d, kills: before - s.count });
   if (!s.count) b.ev.push({ t: 'death', id: s.id, text: fmt(pick(MSG.kill, b.rand), { u: s.u.name }) });
 }
 export const alive = (b, side) => b.stacks.filter(s => s.count > 0 && (side === undefined || s.side === side));
-export const stackAt = (b, x, y) => b.stacks.find(s => s.count > 0 && s.x === x && s.y === y);
+export const stackAt = (b, x, y) => b.stacks.find(s => s.count > 0 && s.y === y && (s.x === x || (s.u.sp.big && s.x + (s.side ? 1 : -1) === x)));
 export const wallAt = (b, x, y) => b.walls && x === b.walls.x ? b.walls.segs[y] : null;
 
-export function blocked(b, x, y, side) {
+function blockedT(b, x, y, side) { // teren: krawędź, przeszkoda, mur
   if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return true;
   if (b.obst.has(`${x},${y}`)) return true;
   const w = wallAt(b, x, y);
-  if (w && w.hp > 0 && !(w.gate && side === 1)) return true;
-  return !!stackAt(b, x, y);
+  return !!(w && w.hp > 0 && !(w.gate && side === 1));
 }
+export function blocked(b, x, y, side) { return blockedT(b, x, y, side) || !!stackAt(b, x, y); }
+// czy oddział (z ogonem) zmieści się z głową na (x,y)
+export function fits(b, s, x, y) { return cellsOf(s, x, y).every(([cx, cy]) => { const o = stackAt(b, cx, cy); return (!o || o === s) && !blockedT(b, cx, cy, s.side); }); }
+const inMoat = (b, s, x = s.x, y = s.y) => cellsOf(s, x, y).some(([cx, cy]) => cx >= 0 && cx < COLS && isMoat(b, cx, cy));
 
 // BFS po polach osiągalnych w tej turze: Map "x,y" -> {d, px, py}
 export function reach(b, s) {
@@ -112,7 +119,7 @@ export function reach(b, s) {
   if (s.u.sp.fly) { // lot: każde wolne pole w zasięgu, bez względu na przeszkody po drodze
     for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
       const d = hexDist(x, y, s.x, s.y);
-      if (d > 0 && d <= s.u.spd && !blocked(b, x, y, s.side)) res.set(`${x},${y}`, { d, px: s.x, py: s.y, fly: true });
+      if (d > 0 && d <= s.u.spd && fits(b, s, x, y)) res.set(`${x},${y}`, { d, px: s.x, py: s.y, fly: true });
     }
     return res;
   }
@@ -121,8 +128,8 @@ export function reach(b, s) {
     const nf = [];
     for (const [x, y] of fr) for (const [nx, ny] of hexNb(x, y)) {
       const k = `${nx},${ny}`;
-      if (res.has(k) || blocked(b, nx, ny, s.side)) continue;
-      res.set(k, { d, px: x, py: y }); if (!(s.side === 0 && isMoat(b, nx, ny))) nf.push([nx, ny]); // z fosy nie idzie się dalej
+      if (res.has(k) || !fits(b, s, nx, ny)) continue;
+      res.set(k, { d, px: x, py: y }); if (!(s.side === 0 && inMoat(b, s, nx, ny))) nf.push([nx, ny]); // z fosy nie idzie się dalej
     }
     fr = nf;
   }
@@ -134,6 +141,12 @@ function pathTo(R, x, y) {
   return p;
 }
 
+// pola (dla głowy), z których oddział sięgnie celu wręcz
+export function attackSpots(b, s, t, R = reach(b, s)) {
+  const out = [], tc = cellsOf(t);
+  for (const [k, r] of R) { const [x, y] = k.split(',').map(Number); if (cellsOf(s, x, y).some(([cx, cy]) => tc.some(([tx, ty]) => hexDist(cx, cy, tx, ty) === 1))) out.push({ x, y, d: r.d }); }
+  return out;
+}
 export const adjacentEnemy = (b, s) => alive(b, 1 - s.side).some(e => dist(e, s) === 1);
 export const canShoot = (b, s) => s.shots > 0 && !adjacentEnemy(b, s);
 function behindWall(b, a, t) {
@@ -314,7 +327,7 @@ function castAbility(b, side) {
     const dir = side === 0 ? 1 : -1;
     for (const e of enemies.sort((p, q) => dir * (q.x - p.x))) {
       const from = { x: e.x, y: e.y };
-      for (let i = 0; i < P.n && !blocked(b, e.x + dir, e.y, e.side); i++) e.x += dir;
+      for (let i = 0; i < P.n && fits(b, e, e.x + dir, e.y); i++) e.x += dir;
       const dmg = Math.max(1, Math.ceil(hpTotal(e) * P.pct)), before = e.count;
       setHp(e, hpTotal(e) - dmg);
       b.ev.push({ t: 'push', id: e.id, from, to: { x: e.x, y: e.y }, dmg, kills: before - e.count });
@@ -494,7 +507,7 @@ export function aiAct(b) {
     for (const t of en) { const sc = shootScore(b, s, t); if (sc > bs) { bs = sc; best = t; } }
     if (walls && side === 0 && s.u.sp.siege) {
       const seg = walls.segs.filter(w => w.hp > 0).sort((p, q) => (q.gate - p.gate) || p.hp - q.hp)[0];
-      if (seg && field(b, 0, en.map(e => [e.x, e.y])).get(`${s.x},${s.y}`) === undefined) return { type: 'wall', seg: seg.y };
+      if (seg && field(b, 0, en.flatMap(e => cellsOf(e))).get(`${s.x},${s.y}`) === undefined) return { type: 'wall', seg: seg.y };
     }
     if (best) return { type: 'shoot', target: best.id };
   }
@@ -504,9 +517,8 @@ export function aiAct(b) {
   const danger = (x, y, skip) => Math.min(1.5, melee.reduce((v, e) => v + (e !== skip && hexDist(e.x, e.y, x, y) <= e.u.spd + 1 ? Math.min(1, calcDmg(b, e, s, false, true) / hpTotal(s)) : 0), 0));
   const early = b.round < 4;
   let best = null, bs = -Infinity;
-  for (const t of en) for (const [x, y] of hexNb(t.x, t.y)) {
-    const r = R.get(`${x},${y}`);
-    if (!r) continue;
+  for (const t of en) for (const { x, y, d } of attackSpots(b, s, t, R)) {
+    const r = { d };
     const sc = meleeScore(b, s, t) - r.d * 0.01 - (early ? AI.exposure * danger(x, y, t) * stackValue(s) : 0);
     if (sc > bs) { bs = sc; best = { type: 'attack', target: t.id, from: { x, y } }; }
   }
@@ -515,7 +527,7 @@ export function aiAct(b) {
   if (!s.waited && allyLater && best && danger(best.from.x, best.from.y, b.stacks.find(t => t.id === best.target)) > AI.wait) return { type: 'wait' };
   if (best && (bs > 0 || !early || danger(s.x, s.y) > 0)) return best;
   if (walls && side === 1) return { type: 'defend' };
-  let F = field(b, side, en.map(e => [e.x, e.y]));
+  let F = field(b, side, en.flatMap(e => cellsOf(e)));
   const here = F.get(`${s.x},${s.y}`);
   if (walls && side === 0 && here === undefined) {
     // brak przejścia: bij mur lub do niego podejdź
