@@ -171,11 +171,12 @@ function flood(G, sx, sy, water = false) {
   return seen;
 }
 
+export const heroBaseMp = fid => 18 + (FMAP[fid].mods.spd ? 3 : 0);
 export const MAXH = 3; // limit bohaterów jednego gracza (tawerna, areszt)
 export function spawnHero(G, p, town, army = [], lid = 0, fid = p.fid) {
   const f = FMAP[fid];
   const h = { id: G.nextId++, owner: p.id, fid, lid, name: f.leaders[lid].name, x: town.x, y: town.y, army, att: 1, def: 1, level: 1, xp: 0, skills: { [SKILLS[(lid * 5 + fid.length * 3) % SKILLS.length].id]: 1 }, machines: {}, spells: [], mana: 20, maxMana: 20, power: 1, luck: 0, morale: 0, spd: 0, arts: [] };
-  h.mpMax = 18 + (f.mods.spd ? 3 : 0); h.mp = h.mpMax;
+  h.mpMax = heroBaseMp(fid); h.mp = h.mpMax;
   G.heroes.push(h);
   if (!p.human) mergeGarrison(town, h); learnSpells(G, h, town); reveal(G); // człowiek przerzuca wojsko sam w oknie miasta
   return h;

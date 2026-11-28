@@ -4,7 +4,7 @@ import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js'
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
-import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero } from './map.js';
+import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero, heroBaseMp } from './map.js';
 import { testBalansu } from './balance.js';
 
 const $ = s => document.querySelector(s);
@@ -163,6 +163,10 @@ function balanceScreen() {
 
 // ---------- kampania: misje po kolei, postęp w przeglądarce ----------
 const CAMP = 'herosi-kampania';
+const VET = 'herosi-weteran', VKEYS = ['level', 'xp', 'att', 'def', 'power', 'maxMana', 'luck', 'morale', 'spd', 'skills', 'spells', 'arts', 'machines', 'points'];
+// weteran: najbardziej doświadczony bohater wygranej misji przechodzi do następnej (cechy, umiejętności, czary, artefakty; bez armii)
+const vetFor = i => { try { const v = JSON.parse(localStorage.getItem(VET)); return v && v.from === i - 1 ? v : null; } catch { return null; } };
+const vetText = v => `${v.name}, poz. ${v.level} · atak ${v.att} · obrona ${v.def} · ${Object.keys(v.skills || {}).length} umiejętności · ${(v.arts || []).length} artefaktów`;
 const campDone = () => { try { return +localStorage.getItem(CAMP) || 0; } catch { return 0; } };
 function campaignScreen() {
   const done = campDone();
@@ -177,6 +181,7 @@ function missionBriefing(i) {
     <p class="quote">${esc(m.story)}</p>
     <p><span class="tag">Cel</span> ${esc(goalDesc(m.goal, m))}</p>
     <p><span class="tag" style="color:${f.color}">${f.symbol} ${esc(f.name)}</span> ${esc(traitText(f))}</p>
+    ${vetFor(i) ? `<p><span class="tag">Weteran</span> ${esc(vetText(vetFor(i)))}. Doświadczenie, umiejętności, czary i artefakty przejdą na wybranego przywódcę (armia zostaje w poprzedniej misji).</p>` : ''}
     <h3>Wybierz przywódcę</h3><div class="grid lgrid">${leaderCards(f, chosenLid, 'l')}</div>
     <div class="row"><button data-a="back">◀ Misje</button><span class="sep"></span><button class="main" data-a="start">Do boju!</button></div>`,
   a => { if (a === 'back') campaignScreen(); if (a === 'start') { chosen = m.fid; start({ humanFid: m.fid, opponents: m.opponents, difficulty: m.difficulty, size: m.size, goal: m.goal, goalGold: m.gold, days: m.days, seed: m.seed }, i); } if (a.startsWith('l:')) { chosenLid = +a.slice(2); missionBriefing(i); } });
@@ -187,7 +192,10 @@ function start(opts = { humanFid: chosen, opponents: opp, difficulty: diff, size
   closeModal();
   G = newGame({ ...opts, humanLid: chosenLid });
   G.humanFid = chosen; G.humanLid = chosenLid; G.mission = mission;
+  const v = mission !== undefined && vetFor(mission), h0 = G.heroes.find(h => h.owner === 0);
+  if (v && h0) { for (const k of VKEYS) if (v[k] !== undefined) h0[k] = structuredClone(v[k]); h0.mpMax = heroBaseMp(h0.fid) + (v.mpBonus || 0); h0.mp = mpFull(G, h0); h0.mana = h0.maxMana; }
   enterGame();
+  if (v && h0) say(`${h0.name} przejmuje doświadczenie weterana: poziom ${h0.level}.`);
   say(`Dzień 1. ${FMAP[chosen].leaders[chosenLid].name}: ${FMAP[chosen].leaders[chosenLid].quote}${mission !== undefined ? ` Misja: ${goalDesc(G.goal, { gold: G.goalGold, days: G.days })}` : ''}`);
 }
 // zapis gry w przeglądarce (localStorage): stan bez płócien i funkcji
@@ -673,9 +681,13 @@ function gameOver() {
   const win = G.over === 'win', f = FMAP[chosen], L = f.leaders[chosenLid], mi = G.mission;
   if (mi !== undefined) { // misja kampanii: postęp, epilog, następna misja albo powtórka
     const m = CAMPAIGN[mi], next = CAMPAIGN[mi + 1];
-    if (win) try { localStorage.setItem(CAMP, String(Math.max(campDone(), mi + 1))); } catch { /* bez zapisu postępu */ }
+    const vet = G.heroes.filter(h => h.owner === 0).sort((a, b) => b.xp - a.xp)[0];
+    if (win) try {
+      localStorage.setItem(CAMP, String(Math.max(campDone(), mi + 1)));
+      if (vet && next) localStorage.setItem(VET, JSON.stringify({ from: mi, name: vet.name, mpBonus: vet.mpMax - heroBaseMp(vet.fid), ...Object.fromEntries(VKEYS.map(k => [k, vet[k]])) }));
+    } catch { /* bez zapisu postępu */ }
     return modal(`<h2>${win ? 'Misja wykonana!' : 'Misja nieudana'}</h2><p class="quote">${esc(win ? m.outro : G.days && G.day > G.days ? 'Termin minął. Sponsorzy wycofali się, a sztab rozjechał się do domów.' : 'Twoja frakcja zniknęła z mapy. Komentatorzy już piszą, że „to było do przewidzenia”.')}</p>
-      <p class="muted">${esc(m.name)} · dzień ${G.day}.</p><div class="row"><button data-a="camp">📜 Kampania</button><span class="sep"></span>${win ? (next ? `<button class="main" data-a="next">Misja ${mi + 2}: ${esc(next.name)} ▶</button>` : '<button class="main" data-a="camp">Kampania ukończona!</button>') : '<button class="main" data-a="retry">Spróbuj ponownie</button>'}</div>`,
+      <p class="muted">${esc(m.name)} · dzień ${G.day}.${win && vet && next ? ` Do następnej misji przechodzi weteran: ${esc(vet.name)} (poz. ${vet.level}).` : ''}</p><div class="row"><button data-a="camp">📜 Kampania</button><span class="sep"></span>${win ? (next ? `<button class="main" data-a="next">Misja ${mi + 2}: ${esc(next.name)} ▶</button>` : '<button class="main" data-a="camp">Kampania ukończona!</button>') : '<button class="main" data-a="retry">Spróbuj ponownie</button>'}</div>`,
       a => { if (a === 'next') { chosenLid = 0; missionBriefing(mi + 1); } else if (a === 'retry') missionBriefing(mi); else campaignScreen(); });
   }
   modal(`<h2>${win ? 'Zwycięstwo!' : 'Koniec kadencji'}</h2>

@@ -21,7 +21,7 @@ node js/balance.js 144
 - 7 frakcji, każda z 6 jednostkami (plus wersje 2.0) i 8 przywódcami z własnymi umiejętnościami
 - Przegląd królestwa z zakładkami: bohaterowie (cechy, sloty armii, umiejętności, artefakty), miasta (garnizon, rekruci do kupienia), skarbiec (dochód, kopalnie)
 - Jeziora z wyspami: Stocznia w Likwidacji sprzedaje łódź, łodzią pływa się po wodzie i wyławia dryfujące paczki; zejście na ląd kończy ruch, łódź zostaje przy brzegu; AI też kupuje łodzie i pływa po wyspy
-- Kampania: cztery misje na stałych mapach z fabułą, własnymi celami (np. 50 000 zł w 42 dni) i terminami; ukończona misja odblokowuje następną
+- Kampania: cztery misje na stałych mapach z fabułą, własnymi celami (np. 50 000 zł w 42 dni) i terminami; ukończona misja odblokowuje następną, a najbardziej doświadczony bohater przechodzi dalej jako weteran (poziom, umiejętności, czary, artefakty)
 - Tawerna (do 3 bohaterów), areszt z więźniami do uwolnienia, zdobywanie miast, panel boczny z bohaterami i miastami
 - mapa przygody z mgłą wojny, kopalniami, surowcami, artefaktami, obeliskami i Złotym Kontraktem
 - obiekty do odwiedzenia jak w Heroes: wiatrak (surowce co tydzień), szkolenie z coachingu (umiejętność), kapliczka (czar), drzewo wiedzy (poziom), ring (atak lub obrona), fontanna i grill (szczęście i morale do bitwy)
