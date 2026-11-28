@@ -675,6 +675,7 @@ export const SITES = {
   ring: { name: 'Ring Gali Freak-Fightów', desc: '+2 atak albo +2 obrona, do wyboru (raz na bohatera).' },
   fontanna: { name: 'Fontanna Życzeń', desc: '+1 szczęścia do najbliższej bitwy.' },
   grill: { name: 'Grill u Sołtysa', desc: '+1 morale do najbliższej bitwy.' },
+  stocznia: { name: 'Stocznia w Likwidacji', desc: 'Łódź za 1000 zł i 5 🧱: bohater wsiada od razu. Łodzią dopłyniesz na wyspy, zejście na ląd kończy ruch.' },
 };
 
 // tygodnie mają efekty (jak „Tydzień Gryfa” w Heroes, tylko głupsze)

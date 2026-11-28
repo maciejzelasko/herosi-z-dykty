@@ -531,8 +531,16 @@ export function obstacleSprite(v, S = 2) {
 export function objSprite(type, color, S = 2) {
   return make('o' + type + (color || ''), 32, 32, pt => {
     const { r, e, l, p, poly } = pt;
-    e(16, 28, 13, 3, 'dgreen');
+    const wet = type === 'boat' || type === 'hull' || type === 'flotsam';
+    if (wet) { e(16, 27, 14, 3, 'dblue'); l(5, 28, 10, 28, 'cyan'); l(21, 29, 27, 29, 'cyan'); } else e(16, 28, 13, 3, 'dgreen');
+    if (type === 'boat' || type === 'hull') { // łódź z żaglem; „hull” to sam kadłub rysowany przed bohaterem
+      if (type === 'boat') { l(15, 3, 15, 21, 'dbrown'); poly([[16, 4], [16, 19], [27, 19]], 'white'); poly([[14, 6], [14, 19], [6, 19]], 'lgray'); r(15, 1, 5, 3, 'red'); }
+      poly([[2, 20], [30, 20], [26, 27], [6, 27]], 'dbrown'); r(3, 20, 26, 2, 'brown'); r(8, 23, 16, 1, 'amber');
+    }
     switch (type) {
+      case 'flotsam': r(9, 17, 13, 9, 'brown'); r(9, 17, 13, 2, 'tan'); l(9, 21, 22, 21, 'dbrown'); r(14, 18, 3, 8, 'dbrown'); r(23, 15, 3, 10, 'green2'); r(24, 13, 1, 3, 'green2'); r(23, 19, 3, 3, 'white'); break; // skrzynka i butelka z listem
+      case 'stocznia': r(3, 14, 15, 14, 'slate'); poly([[2, 15], [10, 9], [19, 15]], 'dgray'); r(6, 18, 4, 4, 'cyan'); r(12, 20, 4, 8, 'dgray'); r(22, 6, 2, 22, 'yellow'); l(23, 6, 30, 6, 'yellow'); l(23, 10, 29, 6, 'amber'); l(29, 6, 29, 14, 'gray'); r(27, 14, 4, 3, 'red'); r(20, 26, 12, 2, 'dbrown'); break; // hala i dźwig
+
       case 'gold': for (const [x, y] of [[9, 24], [21, 25], [15, 20], [11, 17], [20, 18], [16, 13]]) { e(x, y, 5, 3, 'amber'); e(x, y - 1, 3, 1.5, 'yellow'); } r(4, 22, 8, 6, 'dbrown'); r(5, 20, 6, 2, 'brown'); r(7, 23, 2, 2, 'amber'); break;
       case 'chest': r(4, 13, 24, 15, 'dbrown'); poly([[4, 13], [7, 7], [25, 7], [28, 13]], 'brown'); r(4, 13, 24, 2, 'amber'); r(4, 22, 24, 2, 'amber'); r(14, 15, 4, 6, 'yellow'); r(15, 17, 2, 2, 'black'); r(6, 7, 2, 21, 'amber'); r(24, 7, 2, 21, 'amber'); break;
       case 'kiosk': r(4, 10, 24, 18, 'blue'); poly([[2, 11], [16, 3], [30, 11]], 'red'); r(7, 13, 18, 9, 'cyan'); r(8, 14, 4, 6, 'white'); r(13, 15, 5, 5, 'yellow'); r(19, 14, 5, 7, 'salmon'); r(4, 23, 24, 5, 'dblue'); r(10, 6, 12, 3, 'white'); r(11, 7, 10, 1, 'red'); break;

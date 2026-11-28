@@ -238,8 +238,9 @@ function drawMap() {
   for (const t of G.towns) if (seen(t.x, t.y)) items.push([t.y, () => blit(pc, townSprite(FMAP[t.fid], G.players[t.owner].color, RES), (t.x - 1) * T - cx - 1, (t.y - 1) * T - cy - 1 - 12)]);
   const bob = Math.round(Math.sin(performance.now() / 220) * RES) / RES;
   for (const h of G.heroes) if (seen(h.x, h.y)) items.push([h.y + 0.5, () => {
-    blit(pc, shadowSprite(RES), h.x * T - cx + 3, h.y * T - cy + 26);
-    blit(pc, heroMapSprite(FMAP[h.fid], G.players[h.owner].color, h.lid || 0, RES), h.x * T - cx - 1, h.y * T - cy - 3 + (h === sel ? bob : 0));
+    if (!h.boat) blit(pc, shadowSprite(RES), h.x * T - cx + 3, h.y * T - cy + 26);
+    blit(pc, heroMapSprite(FMAP[h.fid], G.players[h.owner].color, h.lid || 0, RES), h.x * T - cx - 1, h.y * T - cy - 3 - (h.boat ? 6 : 0) + (h === sel ? bob : 0));
+    if (h.boat) blit(pc, objSprite('hull', null, RES), h.x * T - cx - 1, h.y * T - cy - 1); // kadłub przed bohaterem: siedzi w łodzi
   }]);
   items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
   if (sel) dirty = true; // podskakujący bohater
@@ -327,7 +328,8 @@ function renderPanel() {
   if (sel.spells?.some(id => SPELLN[id].adv)) btn('📖 Czary', 'Czary przygody', advBook);
   btn('⛏ Kop', 'Kop w poszukiwaniu Złotego Kontraktu (zużywa cały ruch)', () => {
     if (busy) return; const r = dig(G, sel);
-    if (r === 'zmeczony') say('Kopać można tylko z pełnym ruchem — rano, zanim ekipa się rozejdzie.');
+    if (r === 'woda') say('Z łodzi się nie kopie. Najpierw zejdź na ląd.');
+    else if (r === 'zmeczony') say('Kopać można tylko z pełnym ruchem — rano, zanim ekipa się rozejdzie.');
     else if (r === 'skarb') { sfx('win'); modal(`<h2>Złoty Kontrakt Rządowy!</h2><p class="quote">Pod ziemią leżała teczka z umową na wszystko. Bez przetargu.</p><p>${esc(sel.name)}: ${esc(artText(GRAAL))}, a do skarbca wpada 5000 zł.</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">Bierzemy!</button></div>`, () => { closeModal(); afterAction(); }); }
     else say(pick(['Nic. Tylko kabel światłowodowy.', 'Pusto. Ktoś tu już kopał w 1989.', 'Znaleziono kapsel i stary bilet MPK.']));
     afterAction();
@@ -553,7 +555,7 @@ function describe(th) {
   const o = th.obj, g = o.guard ? ` Strzeże: ${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name}.` : '';
   if (o.type === 'monster') return `${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name} (${specText(UNITS[o.guard.army[0].uid])}). Stuknij ponownie, aby zaatakować.`;
   const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
-  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
+  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'boat' ? 'Łódź. Wsiądź, żeby pływać po jeziorze; zejście na ląd kończy ruch' : o.type === 'flotsam' ? `Dryfująca paczka (${o.amount} zł i 3 ${RESN[o.res].icon}), tylko z łodzi` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
   return `${what}.${g} Stuknij ponownie, aby iść.`;
 }
 function centerSoft(h) {

@@ -29,6 +29,11 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     const t = [3, 3, 3, 4, 4, 2, 5][Math.floor(r() * 7)], cx = Math.floor(r() * MW), cy = Math.floor(r() * MH), rad = 1 + Math.floor(r() * 3);
     for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) if (x * x + y * y <= rad * rad + r() * 2) set(cx + x, cy + y, t);
   }
+  for (let i = 0; i < Math.max(1, Math.round(2 * K)); i++) { // większe jeziora z wyspą na środku (pływa się łodzią)
+    const rad = 3 + Math.floor(r() * 2), cx = rad + 2 + Math.floor(r() * (MW - 2 * rad - 4)), cy = rad + 2 + Math.floor(r() * (MH - 2 * rad - 4));
+    for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) if (x * x + y * y <= rad * rad + r() * 2) set(cx + x, cy + y, 2);
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x * x + y * y <= 1) set(cx + x, cy + y, 0);
+  }
   for (let x = 0; x < MW; x++) { set(x, 0, 4); set(x, MH - 1, 4); }
   for (let y = 0; y < MH; y++) { set(0, y, 3); set(MW - 1, y, 3); }
   // drogi do środka i polany wokół miast
@@ -74,14 +79,25 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     [[x - 1, y - 1], [x, y - 1], [x - 1, y]].forEach(([bx, by]) => { set(bx, by, 0); G.blockedTiles.add(bx + ',' + by); });
     set(x, y, 1);
   });
-  // tylko pola osiągalne z pierwszego miasta są przechodnie
-  const reach = flood(G, G.towns[0].x, G.towns[0].y);
+  // tylko pola osiągalne z pierwszego miasta są przechodnie; większe jeziora przy lądzie dostają stocznię, ich wyspy zostają
+  const land = flood(G, G.towns[0].x, G.towns[0].y), reach = new Set(land), sea = new Set(), lakes = [], keep = new Set();
+  const nbr = k => D8.map(([dx, dy]) => [k % MW + dx, ((k / MW) | 0) + dy]).filter(([x, y]) => x >= 0 && y >= 0 && x < MW && y < MH).map(([x, y]) => y * MW + x);
+  const nearTown = (x, y, d) => G.towns.some(t => Math.max(Math.abs(t.x - x), Math.abs(t.y - y)) < d);
+  for (let i = 0; i < MW * MH; i++) if (T[i] === 2 && !sea.has(i)) {
+    const lake = flood(G, i % MW, (i / MW) | 0, true); lake.forEach(k => sea.add(k));
+    const shore = [...lake].filter(k => nbr(k).some(n => land.has(n))).sort(() => r() - 0.5);
+    const yard = shore.flatMap(k => nbr(k).filter(n => land.has(n) && !nearTown(n % MW, (n / MW) | 0, 3)).flatMap(n => nbr(n).filter(a => land.has(a) && a !== n).map(a => [k, n, a])))[0];
+    if (lake.size < 20 || !yard) continue;
+    lakes.push([...lake].filter(k => k !== yard[0])); keep.add(yard[2]); // nabrzeże stoczni wolne na wodowanie, jedno pole lądu wolne na dojście
+    G.objects.push({ id: G.nextId++, x: yard[1] % MW, y: (yard[1] / MW) | 0, type: 'site', site: 'stocznia', seen: [] });
+    for (const k of lake) { reach.add(k); for (const n of nbr(k)) if (!reach.has(n) && PASS.has(T[n]) && !G.blockedTiles.has(n % MW + ',' + ((n / MW) | 0))) flood(G, n % MW, (n / MW) | 0).forEach(q => reach.add(q)); }
+  }
   for (let i = 0; i < MW * MH; i++) if (PASS.has(T[i]) && !reach.has(i)) T[i] = 3;
   // obiekty
   const free = [];
   for (const i of reach) {
     const x = i % MW, y = (i / MW) | 0;
-    if (G.towns.some(t => Math.max(Math.abs(t.x - x), Math.abs(t.y - y)) < 4) || G.blockedTiles.has(x + ',' + y)) continue;
+    if (T[i] === 2 || keep.has(i) || nearTown(x, y, 4) || G.blockedTiles.has(x + ',' + y) || G.objects.some(o => o.x === x && o.y === y)) continue;
     free.push([x, y]);
   }
   free.sort(() => r() - 0.5);
@@ -107,7 +123,7 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     place({ type: 'site', site: 'quest', seen: [], quest, reward: { gold: [4000, 0, 3000, 6000][k], art: k === 1 || k === 2, xp: 1500 } });
   }
   for (let i = 0; i < Math.round(2 * K); i++) place({ type: 'site', site: 'areszt', seen: [], prisoner: (f => ({ fid: f.id, lid: Math.floor(r() * f.leaders.length) }))(FACTIONS[Math.floor(r() * FACTIONS.length)]) });
-  { const [gx, gy] = free.pop(); G.grail = { x: gx, y: gy, found: false }; } // zakopany skarb (pole bez obiektu)
+  { const [gx, gy] = free.pop() ?? [G.towns[0].x, G.towns[0].y + 2]; G.grail = { x: gx, y: gy, found: false }; } // zakopany skarb (pole bez obiektu)
   for (const [site, n] of [['silownia', 2], ['kurs', 2], ['rowery', 3], ['dotacje', 2], ['sondaz', 2]]) for (let i = 0; i < n; i++) place({ type: 'site', site, seen: [] });
   for (let i = 0; i < Math.round(10 * K); i++) { const o = place({ type: 'chest', amount: 1000 + Math.floor(r() * 6) * 200 }); o.guard = guard(o.x, o.y, 1.1); }
   for (let i = 0; i < Math.round(12 * K); i++) { const o = place({ type: 'monster' }); o.guard = guard(o.x, o.y, 0.8 + r() * 0.6); } // wędrujący neutralni
@@ -124,6 +140,10 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
   for (let i = 0; i < Math.round(3 * K); i++) place({ type: 'site', site: 'mlyn', seen: [], res: RES[i % RES.length].id });
   for (let i = 0; i < Math.round(3 * K); i++) place({ type: 'site', site: 'coach', seen: [], skill: SKILLS[Math.floor(r() * SKILLS.length)].id });
   { const pool = SPELLS.filter(q => q.level <= 2); for (let i = 0; i < Math.round(2 * K); i++) place({ type: 'site', site: 'kapliczka', seen: [], spell: pool[Math.floor(r() * pool.length)].id }); }
+  for (const lake of lakes) for (let i = 0; i < 2; i++) { // dryfujące paczki: tylko z łodzi
+    const k = lake[Math.floor(r() * lake.length)], x = k % MW, y = (k / MW) | 0;
+    if (!G.objects.some(o => o.x === x && o.y === y)) G.objects.push({ id: G.nextId++, x, y, type: 'flotsam', amount: 400 + Math.floor(r() * 6) * 100, res: RES[Math.floor(r() * RES.length)].id });
+  }
   G.fog = new Uint8Array(MW * MH); reveal(G);
   return G;
 }
@@ -138,13 +158,13 @@ export function reveal(G) {
   for (const o of G.objects) if (o.type === 'mine' && o.owner === 0) open(o.x, o.y, 2);
 }
 
-function flood(G, sx, sy) {
+function flood(G, sx, sy, water = false) {
   const seen = new Set([sy * MW + sx]), q = [[sx, sy]];
   while (q.length) {
     const [x, y] = q.pop();
     for (const [dx, dy] of D8) {
       const nx = x + dx, ny = y + dy, i = ny * MW + nx;
-      if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || seen.has(i) || !PASS.has(G.tiles[i]) || G.blockedTiles.has(nx + ',' + ny)) continue;
+      if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || seen.has(i) || (water ? G.tiles[i] !== 2 : !PASS.has(G.tiles[i])) || G.blockedTiles.has(nx + ',' + ny)) continue;
       seen.add(i); q.push([nx, ny]);
     }
   }
@@ -174,7 +194,7 @@ export function thingAt(G, x, y) {
 export const sk = (h, id) => h?.skills?.[id] || 0;
 export const mpFull = (G, h) => Math.round(h.mpMax * (1 + 0.1 * sk(h, 'logi'))) + (G?.week?.id === 'konferencja' ? 3 : 0);
 // koszt wejścia na pole (jak w Heroes): droga 1, trawa 1,5, piasek 2; Znajomość Skrótów zmniejsza karę
-export const stepCost = (G, x, y, h) => { const c = ({ 1: 1, 5: 2 })[G.tiles[y * MW + x]] ?? 1.5; return 1 + (c - 1) * (1 - 0.25 * sk(h, 'sciezki')); };
+export const stepCost = (G, x, y, h) => { const c = ({ 1: 1, 2: 1, 5: 2 })[G.tiles[y * MW + x]] ?? 1.5; return 1 + (c - 1) * (1 - 0.25 * sk(h, 'sciezki')); };
 // awans: losowa cecha główna + wybór umiejętności (człowiek w oknie, AI losowo)
 export function skillOffers(h) {
   const own = Object.keys(h.skills || {}), up = own.filter(id => h.skills[id] < 3), fresh = own.length < 8 ? SKILLS.filter(k => !own.includes(k.id)).map(k => k.id) : [];
@@ -183,16 +203,22 @@ export function skillOffers(h) {
   return o;
 }
 export const learnSkill = (h, id) => { (h.skills ||= {})[id] = Math.min(3, (h.skills[id] || 0) + 1); if (id === 'logi') h.mp = Math.max(h.mp, 0); };
+// łódź: z lądu wchodzi się tylko na pole z łodzią; z wody wychodzi się na puste pole lądu (koniec ruchu)
+const isWater = (G, x, y) => G.tiles[y * MW + x] === 2;
+const canStep = (G, sea, x, y) => x >= 0 && y >= 0 && x < MW && y < MH && (sea
+  ? isWater(G, x, y) || (passable(G, x, y) && !thingAt(G, x, y))
+  : passable(G, x, y) || (isWater(G, x, y) && G.objects.some(o => o.type === 'boat' && o.x === x && o.y === y)));
+export function leaveBoat(G, h) { if (h.boat) { G.objects.push({ id: G.nextId++, x: h.x, y: h.y, type: 'boat' }); h.boat = false; } }
 // Dijkstra (kolejka kubełkowa co pół punktu ruchu); obiekty zatrzymują ruch (można na nie wejść, nie przez nie)
 export function distMap(G, h) {
-  const start = h.y * MW + h.x, D = new Map([[start, { d: 0 }]]), B = [[start]], done = new Set();
+  const start = h.y * MW + h.x, D = new Map([[start, { d: 0 }]]), B = [[start]], done = new Set(), sea = !!h.boat;
   for (let bi = 0; bi < B.length; bi++) for (const k of B[bi] || []) {
     if (done.has(k)) continue; done.add(k);
     const x = k % MW, y = (k / MW) | 0, d = D.get(k).d;
-    if (k !== start && thingAt(G, x, y)) continue;
+    if (k !== start && (thingAt(G, x, y) || (sea && !isWater(G, x, y)))) continue;
     for (const [dx, dy] of D8) {
       const nx = x + dx, ny = y + dy, nk = ny * MW + nx;
-      if (!passable(G, nx, ny) || done.has(nk)) continue;
+      if (done.has(nk) || !canStep(G, sea, nx, ny)) continue;
       const nd = d + stepCost(G, nx, ny, h), cur = D.get(nk);
       if (cur && cur.d <= nd) continue;
       D.set(nk, { d: nd, px: x, py: y }); (B[Math.round(nd * 2)] ||= []).push(nk);
@@ -319,7 +345,7 @@ export function castAdv(G, h, id) {
   if (id === 'portal') {
     const t = G.towns.filter(t => t.owner === h.owner && !heroInTown(G, t)).sort((a, b) => Math.hypot(a.x - h.x, a.y - h.y) - Math.hypot(b.x - h.x, b.y - h.y))[0];
     if (!t) return null;
-    h.x = t.x; h.y = t.y; if (!G.players[h.owner].human) mergeGarrison(t, h); learnSpells(G, h, t);
+    leaveBoat(G, h); h.x = t.x; h.y = t.y; if (!G.players[h.owner].human) mergeGarrison(t, h); learnSpells(G, h, t);
   }
   if (id === 'wizja') revealAt(G, h.x, h.y, 12);
   if (id === 'marsz') h.mp += 6;
@@ -328,6 +354,7 @@ export function castAdv(G, h, id) {
 }
 // kopanie (jak w Heroes): wymaga pełnego ruchu; na polu skarbu daje Złoty Kontrakt
 export function dig(G, h) {
+  if (h.boat) return 'woda';
   if (h.mp < mpFull(G, h)) return 'zmeczony';
   h.mp = 0;
   if (G.grail && !G.grail.found && h.x === G.grail.x && h.y === G.grail.y) {
@@ -409,7 +436,7 @@ async function fight(G, h, def) {
     const p = G.players[hero.owner];
     if (res.fled.kind === 'surrender') {
       const cost = Math.min(p.gold, Math.round(armyValue(army) * 0.5)), t = G.towns.find(t => t.owner === hero.owner && !heroInTown(G, t));
-      if (t) { p.gold -= cost; hero.army = army; hero.x = t.x; hero.y = t.y; hero.saved = true; if (p.human) msg(G, `${hero.name} kapituluje za ${cost} zł i wraca do miasta ${t.name} z armią.`); return; }
+      if (t) { p.gold -= cost; leaveBoat(G, hero); hero.army = army; hero.x = t.x; hero.y = t.y; hero.saved = true; if (p.human) msg(G, `${hero.name} kapituluje za ${cost} zł i wraca do miasta ${t.name} z armią.`); return; }
     }
     killHero(G, hero); hero.saved = true;
     if (p.human) msg(G, `${hero.name} wycofuje się z polityki. Do najęcia ponownie w karczmie.`);
@@ -459,6 +486,17 @@ export async function interact(G, h, th) {
     return true;
   }
   const o = th.obj;
+  if (o.type === 'boat') {
+    if (h.boat) return false;
+    G.objects.splice(G.objects.indexOf(o), 1); h.boat = true; h.x = o.x; h.y = o.y;
+    if (p.human) msg(G, `${h.name} wsiada do łodzi. Kapok obowiązkowy, kurs — na wyspy.`);
+    return true;
+  }
+  if (o.type === 'flotsam') {
+    p.gold += o.amount; p.res[o.res] = (p.res[o.res] || 0) + 3; G.objects.splice(G.objects.indexOf(o), 1);
+    if (p.human) msg(G, `Wyłowiona paczka: ${o.amount} zł i 3 ${RESN[o.res].icon}. Nadawca nieznany, zwrot niemożliwy.`);
+    h.x = o.x; h.y = o.y; return true;
+  }
   if (o.type === 'monster' && o.guard) { // bandy przy dużej przewadze uciekają albo chcą się przyłączyć
     const ratio = armyValue(h.army) / Math.max(1, armyValue(o.guard.army)), g = o.guard.army[0];
     const take = () => { G.objects.splice(G.objects.indexOf(o), 1); h.x = o.x; h.y = o.y; return true; };
@@ -550,6 +588,14 @@ export async function interact(G, h, th) {
       const k = p.human ? await G.hooks.choose?.(S.name, 'Promotor gali proponuje kontrakt. Czego się uczysz?', ['+2 atak (cios z obrotu)', '+2 obrona (unik przed pytaniem)']) : h.def < h.att ? 1 : 0;
       if (k === 1) { h.def += 2; got = '+2 obrona'; } else { h.att += 2; got = '+2 atak'; }
     }
+    if (o.site === 'stocznia') {
+      const spot = D8.map(([dx, dy]) => [o.x + dx, o.y + dy]).find(([x, y]) => x >= 0 && y >= 0 && x < MW && y < MH && isWater(G, x, y) && !thingAt(G, x, y));
+      if (!spot) { if (p.human) msg(G, `${S.name}: przy nabrzeżu już coś cumuje. Odpłyń, żeby zwodować następną łódź.`); return false; }
+      if (p.gold < 1000 || (p.res.beton || 0) < 5) { if (p.human) await G.hooks.info?.(S.name, 'Łódź kosztuje 1000 zł i 5 🧱. Kasa pusta, stocznia dalej w likwidacji.'); return false; }
+      if (!p.human || (await G.hooks.choose?.(S.name, 'Szkutnik zbuduje łódź za 1000 zł i 5 🧱. Bohater wsiada od razu przy nabrzeżu.', ['Kupuję', 'Nie teraz'])) !== 0) return false;
+      p.gold -= 1000; p.res.beton -= 5; h.boat = true; h.x = spot[0]; h.y = spot[1]; reveal(G);
+      msg(G, `${S.name}: łódź zwodowana, ${h.name} na pokładzie. Szampan rozbity o burtę, burta lekko pękła.`); return false;
+    }
     if (o.site === 'dotacje' && !o.taken) { o.taken = true; p.gold += 800; p.res.beton += 3; got = '+800 zł i 3 🧱'; }
     if (p.human) msg(G, got ? `${S.name}: ${got}.` : `${S.name}: ${pick(['Zamknięte, wróć w przyszłym tygodniu.', 'Już tu byłeś. Pani w okienku pamięta.', 'Brak wolnych terminów.'], G.r)}`);
     return false;
@@ -572,6 +618,7 @@ export async function walk(G, h, path, onStep) {
     if (h.mp < c || !G.heroes.includes(h) || G.over) return;
     const th = thingAt(G, st.x, st.y);
     h.mp -= c;
+    if (h.boat && !th && !isWater(G, st.x, st.y)) { leaveBoat(G, h); h.x = st.x; h.y = st.y; h.mp = 0; if (h.owner === 0) reveal(G); await onStep?.(); return; } // zejście na ląd kończy ruch
     if (th) { await interact(G, h, th); await onStep?.(); return; }
     h.x = st.x; h.y = st.y; if (h.owner === 0) reveal(G);
     await onStep?.();
