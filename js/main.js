@@ -4,7 +4,7 @@ import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js'
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
-import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero, heroBaseMp } from './map.js';
+import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero, heroBaseMp, makeGuard } from './map.js';
 import { testBalansu } from './balance.js';
 
 const $ = s => document.querySelector(s);
@@ -116,7 +116,7 @@ function menu() {
     <div class="row"><span>Poziom:</span>${Object.entries(DIFF).map(([k, d]) => `<button data-a="d:${k}" class="${k === diff ? 'main' : ''}">${d.name}</button>`).join('')}</div>
     <div class="row"><span>Mapa:</span>${Object.entries(SIZES).map(([k, d]) => `<button data-a="m:${k}" class="${k === msize ? 'main' : ''}">${d.name}</button>`).join('')}<span>Cel:</span>${Object.entries(GOALS).map(([k, d]) => `<button data-a="g:${k}" title="${esc(d.desc)}" class="${k === goal ? 'main' : ''}">${d.name}</button>`).join('')}</div>
     <div class="row"><span>Przeciwnicy:</span>${[1, 2, 3].map(n => `<button data-a="o:${n}" class="${n === opp ? 'main' : ''}">${n}</button>`).join('')}
-      <span class="sep"></span>${saveInfo(SAVE) ? `<button data-a="load" title="${esc(saveInfo(SAVE))}">Wczytaj</button>` : ''}${saveInfo(AUTO) ? `<button data-a="auto" title="${esc(saveInfo(AUTO))}">Autozapis</button>` : ''}<button data-a="bal">Test balansu</button><button data-a="camp">📜 Kampania</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
+      <span class="sep"></span>${saveInfo(SAVE) ? `<button data-a="load" title="${esc(saveInfo(SAVE))}">Wczytaj</button>` : ''}${saveInfo(AUTO) ? `<button data-a="auto" title="${esc(saveInfo(AUTO))}">Autozapis</button>` : ''}<button data-a="bal">Test balansu</button><button data-a="camp">📜 Kampania</button><button data-a="ed">🗺 Edytor</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
   a => {
     if (a.startsWith('f:')) { chosen = a.slice(2); chosenLid = 0; menu(); }
     else if (a.startsWith('o:')) { opp = +a.slice(2); menu(); }
@@ -126,6 +126,7 @@ function menu() {
     else if (a === 'go') briefing();
     else if (a === 'bal') balanceScreen();
     else if (a === 'camp') campaignScreen();
+    else if (a === 'ed') editorMenu();
     else if (a === 'load') loadGame(SAVE);
     else if (a === 'auto') loadGame(AUTO);
   });
@@ -185,6 +186,81 @@ function missionBriefing(i) {
     <h3>Wybierz przywódcę</h3><div class="grid lgrid">${leaderCards(f, chosenLid, 'l')}</div>
     <div class="row"><button data-a="back">◀ Misje</button><span class="sep"></span><button class="main" data-a="start">Do boju!</button></div>`,
   a => { if (a === 'back') campaignScreen(); if (a === 'start') { chosen = m.fid; start({ humanFid: m.fid, opponents: m.opponents, difficulty: m.difficulty, size: m.size, goal: m.goal, goalGold: m.gold, days: m.days, seed: m.seed }, i); } if (a.startsWith('l:')) { chosenLid = +a.slice(2); missionBriefing(i); } });
+}
+
+// ---------- edytor map: malowanie terenu i stawianie obiektów na wygenerowanej mapie ----------
+const MAPKEY = 'herosi-mapa', LAND = [0, 1, 5];
+let ED = null, edBake = 0;
+const edN = {}, edCycle = k => (edN[k] = (edN[k] || 0) + 1) - 1;
+const ETERR = [[0, '🌿 Trawa'], [1, '🟫 Droga'], [5, '🏜 Piasek'], [2, '🌊 Woda'], [3, '🌲 Las'], [4, '⛰ Góry']];
+const EOBJ = [ // [id, nazwa, (x, y) => obiekt, na wodzie?]
+  ['gold', '💰 Złoto', () => ({ type: 'gold', amount: 1000 })],
+  ['chest', '📦 Skrzynia', (x, y) => ({ type: 'chest', amount: 1500, guard: makeGuard(G, x, y, 1.1) })],
+  ['res', '🧱 Surowiec', () => { const r = RESOURCES[edCycle('res') % RESOURCES.length]; return { type: 'res', res: r.id, amount: Math.round(900 / r.value) }; }],
+  ['mine', '⛏ Kopalnia', (x, y) => ({ type: 'mine', mine: MINES[edCycle('mine') % MINES.length].id, owner: -1, guard: makeGuard(G, x, y, 1.2) })],
+  ['monster', '👹 Banda', (x, y) => ({ type: 'monster', guard: makeGuard(G, x, y, 1) })],
+  ['art', '✦ Artefakt', (x, y) => { const a = ARTS.find(a => !G.objects.some(o => o.art === a.id) && !G.heroes.some(h => (h.arts || []).includes(a.id))); return a && { type: 'art', art: a.id, guard: makeGuard(G, x, y, 1) }; }],
+  ...['silownia', 'kurs', 'sondaz', 'drzewo', 'ring', 'fontanna', 'grill', 'dotacje', 'stocznia'].map(id => [id, SITES[id].name, () => ({ type: 'site', site: id, seen: [] })]),
+  ['mlyn', SITES.mlyn.name, () => ({ type: 'site', site: 'mlyn', seen: [], res: RESOURCES[edCycle('mlyn') % RESOURCES.length].id })],
+  ['flotsam', '📦 Paczka (woda)', () => ({ type: 'flotsam', amount: 600, res: RESOURCES[edCycle('fl') % RESOURCES.length].id }), true],
+  ['pirates', '🏴 Piraci (woda)', (x, y) => ({ type: 'monster', guard: makeGuard(G, x, y, 1) }), true],
+];
+function editorMenu() {
+  const has = saveInfo(MAPKEY);
+  modal(`<h2>🗺 Edytor map</h2><p class="muted">Nowa mapa powstaje z ustawień menu (frakcja, rozmiar, przeciwnicy, cel). Potem malujesz teren i stawiasz obiekty: wybierz narzędzie na dolnym pasku i stukaj w pola. Przeciąganie przesuwa widok.</p>
+    ${has ? `<p>Zapisana mapa: <b>${esc(has)}</b></p>` : ''}
+    <div class="row"><button data-a="back">◀ Wróć</button><span class="sep"></span>${has ? '<button data-a="edit">Edytuj zapisaną</button><button data-a="play">Zagraj na zapisanej ▶</button>' : ''}<button class="main" data-a="new">Nowa mapa</button></div>`, a => {
+    if (a === 'back') return menu();
+    if (a === 'new') { closeModal(); G = newGame({ humanFid: chosen, humanLid: chosenLid, opponents: opp, difficulty: diff, size: msize, goal }); G.humanFid = chosen; G.humanLid = chosenLid; enterGame(); }
+    else loadGame(MAPKEY);
+    if (a === 'play') return edPlay(true);
+    ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); say('Edytor: wybierz narzędzie na dolnym pasku i stukaj w mapę.');
+  });
+}
+function edPanel() {
+  const p = $('#panel'), b = (id, txt) => `<button data-ed="${id}" class="${ED.tool === id ? 'main' : ''}">${esc(txt)}</button>`;
+  p.innerHTML = `<div class="edbar">${ETERR.map(([v, n]) => b('t' + v, n)).join('')}${b('erase', '🧽 Gumka')}</div><div class="edbar">${EOBJ.map(([id, n]) => b(id, n)).join('')}</div>
+    <div class="edbar"><button data-ed="clear">🧹 Usuń wszystkie obiekty</button><span class="sep"></span><button data-ed="save">💾 Zapisz mapę</button><button data-ed="quit">✖ Wyjdź</button><button class="main" data-ed="play">Zagraj ▶</button></div>`;
+  p.querySelectorAll('[data-ed]').forEach(el => el.onclick = () => {
+    const a = el.dataset.ed;
+    if (a === 'save') { const ok = saveGame(MAPKEY); say(ok ? 'Mapa zapisana. Znajdziesz ją w menu: 🗺 Edytor.' : 'Nie udało się zapisać mapy.'); return; }
+    if (a === 'quit') { ED = null; return menu(); }
+    if (a === 'play') return edPlay();
+    if (a === 'clear') { G.objects = []; edRebake(); renderHud(); say('Mapa wyczyszczona z obiektów. Miasta i bohaterowie zostają.'); return; }
+    ED.tool = a; edPanel();
+  });
+}
+function edRebake() { clearTimeout(edBake); edBake = setTimeout(() => { if (G) { bakeTerrain(); miniBase = null; dirty = true; } }, 400); dirty = true; }
+function edTap(x, y) {
+  const t = ED.tool, i = y * MW + x, obj = G.objects.find(o => o.x === x && o.y === y);
+  if (x < 1 || y < 1 || x >= MW - 1 || y >= MH - 1) return say('Brzegu mapy nie ruszamy.');
+  const fixed = G.towns.some(q => q.x === x && q.y === y) || G.blockedTiles.has(x + ',' + y) || G.heroes.some(h => h.x === x && h.y === y);
+  if (t === 'erase') { if (!obj) return say('Tu nie ma czego zmazać.'); G.objects.splice(G.objects.indexOf(obj), 1); }
+  else if (/^t\d$/.test(t)) {
+    if (fixed) return say('Pod miastem i bohaterem terenu nie zmienisz.');
+    const v = +t.slice(1), wasWet = G.tiles[i] === 2; G.tiles[i] = v;
+    if (obj && (v === 3 || v === 4 || (v === 2) !== wasWet)) G.objects.splice(G.objects.indexOf(obj), 1); // obiekt nie pasuje do nowego terenu
+  } else {
+    const def = EOBJ.find(e => e[0] === t);
+    if (fixed || obj) return say('Pole zajęte.');
+    if (def[3] ? G.tiles[i] !== 2 : !LAND.includes(G.tiles[i])) return say(def[3] ? 'To stawia się na wodzie.' : 'To stawia się na lądzie (trawa, droga, piasek).');
+    const o = def[2](x, y); if (!o) return say('Wszystkie artefakty już leżą na mapie.');
+    G.objects.push({ id: G.nextId++, x, y, ...o });
+  }
+  edRebake();
+}
+// miasta, do których nie da się dojść lądem od twojej stolicy (obiekty pomijamy — da się je pokonać)
+function edUnreach() {
+  const t0 = G.towns[0], seen = new Set([t0.y * MW + t0.x]), q = [[t0.x, t0.y]];
+  while (q.length) { const [x, y] = q.pop(); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy, k = ny * MW + nx; if (!seen.has(k) && passable(G, nx, ny)) { seen.add(k); q.push([nx, ny]); } } }
+  return G.towns.filter(t => !seen.has(t.y * MW + t.x));
+}
+async function edPlay(fromSave) {
+  const bad = edUnreach();
+  if (bad.length && (await G.hooks.choose('Mapa ma wyspy bez drogi', `Lądem nie dojdziesz do: ${bad.map(t => t.name).join(', ')}. Bez stoczni i łodzi mogą być nie do zdobycia.`, ['Graj mimo to', 'Wróć do edycji'])) !== 0) { if (fromSave) { ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); } return; }
+  ED = null; G.fog = new Uint8Array(MW * MH); reveal(G);
+  sel = G.heroes.find(h => h.owner === 0); renderHud(); renderPanel(); dirty = true;
+  say('Gra na twojej mapie. Kartograf życzy powodzenia.');
 }
 
 // ---------- gra na mapie ----------
@@ -316,6 +392,7 @@ mini.addEventListener('pointerdown', e => {
 function renderHud() {
   const hud = $('#hud'), on = screen === 'map' && G;
   mini.style.display = on ? '' : 'none';
+  if (on && ED) { for (const id of ['#bHero', '#bTown', '#bEnd', '#bKing', '#bSave']) $(id).style.display = 'none'; const side = $('#side'); if (side.style.display !== 'none') { side.style.display = 'none'; layout(); } hud.innerHTML = `<b>🗺 Edytor map</b><span class="muted">${MW}×${MH} · ${G.towns.length} miast · ${G.objects.length} obiektów</span>`; return; }
   for (const id of ['#bHero', '#bTown', '#bEnd', '#bKing', '#bSave']) $(id).style.display = on ? '' : 'none';
   const side = $('#side'), was = side.style.display; side.style.display = on ? '' : 'none'; if (was !== side.style.display) layout();
   if (!on) { hud.innerHTML = screen === 'battle' && BT ? `<b>Bitwa</b> runda ${BT.b.round}` : '<b>Herosi z Dykty</b>'; return; }
@@ -346,6 +423,7 @@ function renderSide() {
 function renderPanel() {
   const p = $('#panel');
   if (screen !== 'map' || !G) return;
+  if (ED) return edPanel();
   if (!sel || !G.heroes.includes(sel)) { sel = G.heroes.find(h => h.owner === 0) || null; }
   if (!sel) { p.innerHTML = '<span class="muted">Brak bohatera — najmij nowego w mieście.</span>'; return; }
   const mine = G.heroes.filter(h => h.owner === 0);
@@ -555,6 +633,7 @@ function unitCard(u, o = {}) {
 
 let ptrMeet = false;
 async function mapTap(x, y) {
+  if (ED && G) { edTap(x, y); renderHud(); return; }
   if (busy || !G || G.over) return;
   const th = thingAt(G, x, y);
   // własny bohater: pierwsze stuknięcie wybiera; gdy inny bohater ma już do niego trasę — drugie idzie na spotkanie
@@ -667,7 +746,7 @@ function kingdom() {
   });
 }
 async function endDay() {
-  if (busy || !G || G.over) return;
+  if (busy || !G || G.over || ED) return;
   busy = true; plan = null; renderHud();
   for (const p of G.players) {
     if (p.human || !p.alive || G.over) continue;

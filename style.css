@@ -154,3 +154,6 @@ ul.abil { margin: 4px 0; padding-left: 20px; }
   .kres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kslot { width: 34px; height: 34px; } .kslot img { width: 30px; height: 30px; }
 }
+/* edytor map: paski narzędzi */
+#panel .edbar { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; align-items: center; }
+#panel .edbar button { padding: 4px 8px; font-size: 13px; }

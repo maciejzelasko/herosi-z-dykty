@@ -101,14 +101,7 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     free.push([x, y]);
   }
   free.sort(() => r() - 0.5);
-  const near = (x, y) => Math.min(...G.towns.map(t => Math.max(Math.abs(t.x - x), Math.abs(t.y - y))));
-  // straże: głównie neutralni (im dalej od stolic, tym wyższy poziom), czasem dezerterzy z frakcji
-  const guard = (x, y, mul) => {
-    const lvl = Math.min(6, 1 + Math.floor(near(x, y) / 4));
-    const pool = r() < 0.75 ? NEUTRAL.units.filter(u => Math.abs(u.tier - lvl) <= 1) : [FACTIONS[Math.floor(r() * FACTIONS.length)].units[Math.min(5, lvl) - 1]];
-    const u = pool[Math.floor(r() * pool.length)];
-    return { fid: u.fid, army: [{ uid: u.id, count: Math.max(2, Math.round(mul * (500 + near(x, y) * 180) / unitCost(u))) }] };
-  };
+  const guard = (x, y, mul) => makeGuard(G, x, y, mul, r);
   const place = (o) => { if (!free.length) return { x: 1, y: 1 }; const [x, y] = free.pop(); G.objects.push({ id: G.nextId++, x, y, ...o }); return G.objects.at(-1); };
   const nm = players.length;
   for (let i = 0; i < Math.round((8 + nm * 3) * K); i++) { const m = MINES[i % MINES.length]; const o = place({ type: 'mine', mine: m.id, owner: -1 }); o.guard = guard(o.x, o.y, 1 + i % 3 * 0.4); }
@@ -164,6 +157,13 @@ export function reveal(G) {
   for (const o of G.objects) if (o.type === 'mine' && o.owner === 0) open(o.x, o.y, 2);
 }
 
+// straże: głównie neutralni (im dalej od stolic, tym wyższy poziom), czasem dezerterzy z frakcji
+export function makeGuard(G, x, y, mul = 1, r = Math.random) {
+  const near = Math.min(...G.towns.map(t => Math.max(Math.abs(t.x - x), Math.abs(t.y - y)))), lvl = Math.min(6, 1 + Math.floor(near / 4));
+  const pool = r() < 0.75 ? NEUTRAL.units.filter(u => Math.abs(u.tier - lvl) <= 1) : [FACTIONS[Math.floor(r() * FACTIONS.length)].units[Math.min(5, lvl) - 1]];
+  const u = pool[Math.floor(r() * pool.length)];
+  return { fid: u.fid, army: [{ uid: u.id, count: Math.max(2, Math.round(mul * (500 + near * 180) / unitCost(u))) }] };
+}
 function flood(G, sx, sy, water = false) {
   const seen = new Set([sy * MW + sx]), q = [[sx, sy]];
   while (q.length) {
