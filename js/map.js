@@ -593,7 +593,7 @@ export async function interact(G, h, th) {
       const spot = D8.map(([dx, dy]) => [o.x + dx, o.y + dy]).find(([x, y]) => x >= 0 && y >= 0 && x < MW && y < MH && isWater(G, x, y) && !thingAt(G, x, y));
       if (!spot) { if (p.human) msg(G, `${S.name}: przy nabrzeżu już coś cumuje. Odpłyń, żeby zwodować następną łódź.`); return false; }
       if (p.gold < 1000 || (p.res.beton || 0) < 5) { if (p.human) await G.hooks.info?.(S.name, 'Łódź kosztuje 1000 zł i 5 🧱. Kasa pusta, stocznia dalej w likwidacji.'); return false; }
-      if (!p.human || (await G.hooks.choose?.(S.name, 'Szkutnik zbuduje łódź za 1000 zł i 5 🧱. Bohater wsiada od razu przy nabrzeżu.', ['Kupuję', 'Nie teraz'])) !== 0) return false;
+      if (p.human && (await G.hooks.choose?.(S.name, 'Szkutnik zbuduje łódź za 1000 zł i 5 🧱. Bohater wsiada od razu przy nabrzeżu.', ['Kupuję', 'Nie teraz'])) !== 0) return false;
       p.gold -= 1000; p.res.beton -= 5; h.boat = true; h.x = spot[0]; h.y = spot[1]; reveal(G);
       msg(G, `${S.name}: łódź zwodowana, ${h.name} na pokładzie. Szampan rozbity o burtę, burta lekko pękła.`); return false;
     }
@@ -647,6 +647,37 @@ function aiTown(G, p, t, recruitNow) {
     [...arm.keys()].sort((a, b) => UNITS[arm[b].uid].tier - UNITS[arm[a].uid].tier).forEach(() => { for (let i = 0; i < arm.length; i++) if (canUpgrade(t, arm[i].uid) && p.gold > 1500) { upgradeStack(G, t, arm, i); break; } });
   }
 }
+// AI: ile wart jest obiekt dla bohatera (0 = nie warto)
+function objValue(G, p, h, o, my) {
+  if (o.guard && armyValue(o.guard.army) * 1.4 > my) return 0;
+  const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
+  return (o.type === 'mine' ? (o.owner === p.id ? 0 : (mn.res ? mn.amount * RESN[mn.res].value : mn.income) * 12)
+          : o.type === 'res' ? o.amount * RESN[o.res].value
+          : o.type === 'art' ? 2500
+          : o.type === 'bank' ? o.gold * 1.5
+          : o.type === 'site' && o.site === 'areszt' ? (o.freed || G.heroes.filter(x => x.owner === p.id).length >= MAXH ? 0 : 4000)
+          : o.type === 'site' && o.site === 'quest' ? (o.done || !(o.quest.kind === 'level' ? h.level >= o.quest.n : o.quest.kind === 'army' ? my >= o.quest.n : o.quest.kind === 'gold' ? p.gold >= o.quest.n + 3000 : (p.res[o.quest.res] || 0) >= o.quest.n) ? 0 : o.reward.gold + 2000)
+          : o.type === 'site' ? ({ silownia: 1500, kurs: 1500, sondaz: 1200, rowery: 0, dotacje: o.taken ? 0 : 1600, mlyn: o.taken ? 0 : 1200, drzewo: 2500, ring: 2500,
+              fontanna: h.tmp?.luck ? 0 : 400, grill: h.tmp?.morale ? 0 : 400, coach: sk(h, o.skill) || Object.keys(h.skills || {}).length >= 8 ? 0 : 1200, kapliczka: (h.spells || []).includes(o.spell) ? 0 : 1000 }[o.site] || 0) * (o.seen.includes(h.id) && !['dotacje', 'mlyn'].includes(o.site) ? 0 : 1)
+          : o.type === 'monster' ? armyValue(o.guard.army) * 0.4
+          : o.type === 'agency' ? Math.min(p.gold, o.stock * unitCost(UNITS[o.uid])) * 0.5 + (o.owner === p.id ? 0 : 1500)
+          : o.amount) || 0;
+}
+// AI na wodzie: najlepsze lądowanie przy celu nieosiągalnym pieszo (spoza Dland) albo paczka do wyłowienia; S — mapa odległości z łodzi
+function seaTarget(G, p, h, S, Dland, my) {
+  const comp = new Map(), shore = [];
+  for (const k of S.keys()) { const x = k % MW, y = (k / MW) | 0; if (isWater(G, x, y)) continue; if (!comp.has(k)) { const id = k; flood(G, x, y).forEach(q => comp.set(q, id)); } shore.push(k); }
+  let best = null;
+  const offer = (x, y, v, d) => { const sc = v / (d + 3); if (sc > (best?.sc || 0)) best = { x, y, v, sc }; };
+  for (const o of G.objects) {
+    const i = o.y * MW + o.x;
+    if (o.type === 'flotsam') { if (S.has(i)) offer(o.x, o.y, o.amount * 1.5, S.get(i).d); continue; }
+    const c = comp.get(i); if (c === undefined || Dland.has(i)) continue;
+    const v = objValue(G, p, h, o, my); if (!v) continue;
+    for (const k of shore) if (comp.get(k) === c) { const x = k % MW, y = (k / MW) | 0, gap = Math.max(Math.abs(x - o.x), Math.abs(y - o.y)); offer(x, y, v / (1 + 0.1 * gap), S.get(k).d + 1.5 * gap); }
+  }
+  return best;
+}
 export async function aiTurn(G, p, onStep) {
   const towns = G.towns.filter(t => t.owner === p.id);
   const weekEnd = G.day % 7 === 0 || G.day % 7 === 6;
@@ -667,20 +698,18 @@ export async function aiTurn(G, p, onStep) {
         if (sc > bs) { bs = sc; best = { x, y, th }; }
       };
       for (const o of G.objects) {
-        if (o.guard && armyValue(o.guard.army) * 1.4 > my) continue;
-        const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
-        const val = o.type === 'mine' ? (o.owner === p.id ? 0 : (mn.res ? mn.amount * RESN[mn.res].value : mn.income) * 12)
-          : o.type === 'res' ? o.amount * RESN[o.res].value
-          : o.type === 'art' ? 2500
-          : o.type === 'bank' ? o.gold * 1.5
-          : o.type === 'site' && o.site === 'areszt' ? (o.freed || G.heroes.filter(x => x.owner === p.id).length >= MAXH ? 0 : 4000)
-          : o.type === 'site' && o.site === 'quest' ? (o.done || !(o.quest.kind === 'level' ? h.level >= o.quest.n : o.quest.kind === 'army' ? my >= o.quest.n : o.quest.kind === 'gold' ? p.gold >= o.quest.n + 3000 : (p.res[o.quest.res] || 0) >= o.quest.n) ? 0 : o.reward.gold + 2000)
-          : o.type === 'site' ? ({ silownia: 1500, kurs: 1500, sondaz: 1200, rowery: 0, dotacje: o.taken ? 0 : 1600, mlyn: o.taken ? 0 : 1200, drzewo: 2500, ring: 2500,
-              fontanna: h.tmp?.luck ? 0 : 400, grill: h.tmp?.morale ? 0 : 400, coach: sk(h, o.skill) || Object.keys(h.skills || {}).length >= 8 ? 0 : 1200, kapliczka: (h.spells || []).includes(o.spell) ? 0 : 1000 }[o.site] || 0) * (o.seen.includes(h.id) && !['dotacje', 'mlyn'].includes(o.site) ? 0 : 1)
-          : o.type === 'monster' ? armyValue(o.guard.army) * 0.4
-          : o.type === 'agency' ? Math.min(p.gold, o.stock * unitCost(UNITS[o.uid])) * 0.5 + (o.owner === p.id ? 0 : 1500)
-          : o.amount;
-        consider(o.x, o.y, val, { kind: 'obj', obj: o });
+        consider(o.x, o.y, objValue(G, p, h, o, my), { kind: 'obj', obj: o });
+      }
+      if (!h.boat) for (const o of G.objects) { // łódź albo stocznia, jeśli z wody da się dostać do czegoś wartościowego
+        if (!(o.type === 'boat' || (o.site === 'stocznia' && p.gold >= 2500 && (p.res.beton || 0) >= 5)) || !D.has(o.y * MW + o.x)) continue;
+        const spot = o.type === 'boat' ? [o.x, o.y] : D8.map(([dx, dy]) => [o.x + dx, o.y + dy]).find(([x, y]) => x >= 0 && y >= 0 && x < MW && y < MH && isWater(G, x, y) && !thingAt(G, x, y));
+        const t = spot && seaTarget(G, p, h, distMap(G, { ...h, x: spot[0], y: spot[1], boat: true }), D, my);
+        if (t) consider(o.x, o.y, t.v * 0.6, { kind: 'obj', obj: o });
+      }
+      if (h.boat) { // na wodzie: płyń do celu, a bez celu wysiądź na najbliższym brzegu
+        const t = seaTarget(G, p, h, D, D, my);
+        if (t) consider(t.x, t.y, t.v, null);
+        else for (const [k, n] of D) if (!isWater(G, k % MW, (k / MW) | 0)) consider(k % MW, (k / MW) | 0, 1 / (n.d + 1), null);
       }
       for (const e of G.heroes) if (e.owner !== p.id && armyValue(e.army) * 1.3 < my) consider(e.x, e.y, armyValue(e.army) + 3000, { kind: 'hero', obj: e });
       for (const t of G.towns) {

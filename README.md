@@ -20,7 +20,7 @@ node js/balance.js 144
 
 - 7 frakcji, każda z 6 jednostkami (plus wersje 2.0) i 8 przywódcami z własnymi umiejętnościami
 - Przegląd królestwa z zakładkami: bohaterowie (cechy, sloty armii, umiejętności, artefakty), miasta (garnizon, rekruci do kupienia), skarbiec (dochód, kopalnie)
-- Jeziora z wyspami: Stocznia w Likwidacji sprzedaje łódź, łodzią pływa się po wodzie i wyławia dryfujące paczki; zejście na ląd kończy ruch, łódź zostaje przy brzegu
+- Jeziora z wyspami: Stocznia w Likwidacji sprzedaje łódź, łodzią pływa się po wodzie i wyławia dryfujące paczki; zejście na ląd kończy ruch, łódź zostaje przy brzegu; AI też kupuje łodzie i pływa po wyspy
 - Kampania: cztery misje na stałych mapach z fabułą, własnymi celami (np. 50 000 zł w 42 dni) i terminami; ukończona misja odblokowuje następną
 - Tawerna (do 3 bohaterów), areszt z więźniami do uwolnienia, zdobywanie miast, panel boczny z bohaterami i miastami
 - mapa przygody z mgłą wojny, kopalniami, surowcami, artefaktami, obeliskami i Złotym Kontraktem
