@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Herosi z Dykty</title>
+  <meta name="description" content="Satyryczna gra strategiczna w stylu klasycznych Herosów. Siedem frakcji, zero powagi.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Jacquard+12&family=Pixelify+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header id="top">
+      <div id="hud"></div>
+      <div class="btns">
+        <button id="bHero" title="Pokaż bohatera">Bohater</button>
+        <button id="bTown" title="Otwórz miasto">Miasto</button>
+        <button id="bKing" title="Przegląd królestwa">Królestwo</button>
+        <button id="bSave" title="Zapisz grę">💾</button>
+        <button id="bSnd" title="Dźwięk">🔊</button>
+        <button id="bMus" title="Muzyka">🎵</button>
+        <button id="bEnd" class="main" title="Zakończ dzień">Koniec dnia</button>
+      </div>
+    </header>
+    <main id="view"><canvas id="px"></canvas><canvas id="fx"></canvas><canvas id="mini" width="36" height="28" title="Minimapa"></canvas><div id="bq" aria-label="Kolejka ruchów"></div></main>
+    <footer>
+      <div id="panel"></div>
+      <div id="ticker" aria-live="polite"></div>
+    </footer>
+  </div>
+  <div id="modal" hidden><div class="box" id="mbox"></div></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
