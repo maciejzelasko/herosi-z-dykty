@@ -93,3 +93,16 @@ ul.abil { margin: 4px 0; padding-left: 20px; }
 .hbtn { padding: 1px; min-height: 0; line-height: 0; }
 .hbtn.sel { border-color: var(--accent); background: #733e39; }
 .bcard img, img.bimg { object-fit: contain; }
+
+/* sloty armii (miasto, spotkanie) */
+.slots { margin: 6px 0; }
+.slotrow { display: flex; align-items: center; gap: 4px; margin: 3px 0; }
+.slotlbl { width: 150px; flex: none; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c0cbdc; }
+.slot { width: 60px; height: 60px; flex: none; position: relative; background: #262b44; border: 3px solid #3a4466; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.slot.empty { background: #181425; }
+.slot:hover { border-color: #8b9bb4; }
+.slot.on { border-color: #fee761; box-shadow: 0 0 0 2px #feae34; }
+.slot canvas.ico { width: 52px; height: 52px; }
+.slot .n { position: absolute; right: 1px; bottom: 1px; background: #181425dd; padding: 0 3px; font-size: 13px; }
+.slotbar input[type=range] { min-width: 120px; }
+@media (max-width: 640px) { .slotlbl { width: 100%; } .slotrow { flex-wrap: wrap; } .slot { width: 44px; height: 44px; } .slot canvas.ico { width: 38px; height: 38px; } }

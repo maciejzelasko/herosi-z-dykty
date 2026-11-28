@@ -151,7 +151,7 @@ export function spawnHero(G, p, town, army = [], lid = 0, fid = p.fid) {
   const h = { id: G.nextId++, owner: p.id, fid, lid, name: f.leaders[lid].name, x: town.x, y: town.y, army, att: 1, def: 1, level: 1, xp: 0, skills: { [SKILLS[(lid * 5 + fid.length * 3) % SKILLS.length].id]: 1 }, machines: {}, spells: [], mana: 20, maxMana: 20, power: 1, luck: 0, morale: 0, spd: 0, arts: [] };
   h.mpMax = 18 + (f.mods.spd ? 3 : 0); h.mp = h.mpMax;
   G.heroes.push(h);
-  mergeGarrison(town, h); learnSpells(G, h, town); reveal(G);
+  if (!p.human) mergeGarrison(town, h); learnSpells(G, h, town); reveal(G); // człowiek przerzuca wojsko sam w oknie miasta
   return h;
 }
 export function mergeGarrison(town, h) {
@@ -313,7 +313,7 @@ export function castAdv(G, h, id) {
   if (id === 'portal') {
     const t = G.towns.filter(t => t.owner === h.owner && !heroInTown(G, t)).sort((a, b) => Math.hypot(a.x - h.x, a.y - h.y) - Math.hypot(b.x - h.x, b.y - h.y))[0];
     if (!t) return null;
-    h.x = t.x; h.y = t.y; mergeGarrison(t, h); learnSpells(G, h, t);
+    h.x = t.x; h.y = t.y; if (!G.players[h.owner].human) mergeGarrison(t, h); learnSpells(G, h, t);
   }
   if (id === 'wizja') revealAt(G, h.x, h.y, 12);
   if (id === 'marsz') h.mp += 6;
@@ -433,7 +433,7 @@ export async function interact(G, h, th) {
   }
   if (th.kind === 'town') {
     const t = th.obj;
-    if (t.owner === h.owner) { h.x = t.x; h.y = t.y; mergeGarrison(t, h); const nw = learnSpells(G, h, t); if (p.human && nw.length) msg(G, `${h.name} uczy się w sztabie: ${nw.map(id => SPELLS.find(q => q.id === id).name).join(', ')}.`); if (p.human) await G.hooks.townVisit?.(t); return true; }
+    if (t.owner === h.owner) { h.x = t.x; h.y = t.y; if (!p.human) mergeGarrison(t, h); const nw = learnSpells(G, h, t); if (p.human && nw.length) msg(G, `${h.name} uczy się w sztabie: ${nw.map(id => SPELLS.find(q => q.id === id).name).join(', ')}.`); if (p.human) await G.hooks.townVisit?.(t); return true; }
     if (!(await fight(G, h, th))) { checkElim(G); return false; }
     const prev = G.players[t.owner];
     t.owner = h.owner; h.x = t.x; h.y = t.y;

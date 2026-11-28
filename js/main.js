@@ -216,7 +216,7 @@ function drawMap() {
   pc.setTransform(RES, 0, 0, RES, 0, 0); pc.imageSmoothingEnabled = false;
   pc.fillStyle = PAL.black; pc.fillRect(0, 0, V.lw, V.lh);
   const cx = Math.round(cam.x * RES) / RES, cy = Math.round(cam.y * RES) / RES;
-  blit(pc, G.terrain, -cx, -cy);
+  if (G.terrain) blit(pc, G.terrain, -cx, -cy); // teren piecze się chwilę po starcie / odzyskaniu kontekstu
   for (const [hx, hy] of G.holes || []) { pc.fillStyle = '#3e2731'; pc.beginPath(); pc.ellipse(hx * T - cx + 16, hy * T - cy + 22, 9, 4, 0, 0, 7); pc.fill(); } // wykopane dziury
   if (plan && sel) plan.path.forEach((st, i) => {
     const last = i === plan.path.length - 1, x = st.x * T - cx + 16, y = st.y * T - cy + 16, c = (plan.costs?.[i] ?? i) <= sel.mp ? PAL.green : PAL.red;
@@ -377,17 +377,53 @@ function stackMenu(army, i) {
   });
   $('#splitN')?.addEventListener('input', e => { $('#splitV').textContent = e.target.value; });
 }
+// sloty armii jak w Heroes: klik = zaznacz, klik w inny slot = przenieś / zamień / połącz; Shift+klik albo tryb „Dziel” = podział
+// rows: [{ label, army, min }] — min: ile oddziałów rząd musi zachować (bohater 1, garnizon 0)
+let slotSel = null, slotSplit = null, slotDivide = false;
+function slotsHTML(rows) {
+  const cell = (r, i) => { const st = rows[r].army[i], on = slotSel && slotSel.r === r && slotSel.i === i;
+    return `<div class="slot${on ? ' on' : ''}${st ? '' : ' empty'}" data-slot="${r}:${i}" title="${st ? esc(UNITS[st.uid].name) + ' × ' + st.count : 'pusty slot'}">${st ? iconHTML(unitSprite(UNITS[st.uid], false, 2), 52) + `<span class="n">${st.count}</span>` : ''}</div>`; };
+  const sp = slotSplit && rows[slotSplit.from.r].army[slotSplit.from.i];
+  return `<div class="slots">${rows.map((row, r) => `<div class="slotrow"><span class="slotlbl">${esc(row.label)}</span>${[...Array(7).keys()].map(i => cell(r, i)).join('')}</div>`).join('')}
+    <div class="row slotbar">${sp ? `<span>Przenieś <b id="slotV">${sp.count >> 1 || 1}</b> z ${sp.count}</span><input id="slotN" type="range" min="1" max="${sp.count}" value="${sp.count >> 1 || 1}" class="grow"><button class="main" data-slotok="1">OK</button><button data-slotno="1">Anuluj</button>`
+      : `<span class="muted grow">${slotSel ? 'Kliknij slot docelowy' + (slotDivide ? ' — podział' : '') + '.' : 'Kliknij oddział, potem slot docelowy. Shift+klik albo „Dziel” — podział oddziału.'}</span><button data-slotdiv="1" class="${slotDivide ? 'main' : ''}">✂ Dziel</button>`}</div></div>`;
+}
+// zwraca true, jeśli coś się zmieniło
+function slotMove(rows, from, to, n) {
+  const src = rows[from.r].army, dst = rows[to.r].army, st = src[from.i], tg = dst[to.i];
+  if (!st || (from.r === to.r && from.i === to.i)) return false;
+  n = Math.max(1, Math.min(n ?? st.count, st.count));
+  const leaves = n === st.count, canLeave = from.r === to.r || src.length - 1 >= rows[from.r].min;
+  if (tg && tg.uid === st.uid) { if (leaves && !canLeave) return false; tg.count += n; st.count -= n; if (!st.count) src.splice(from.i, 1); return true; }
+  if (tg) { if (!leaves) return false; src[from.i] = tg; dst[to.i] = st; return true; }
+  if (leaves) { if (from.r === to.r) { src.push(src.splice(from.i, 1)[0]); return true; } if (dst.length >= 7 || !canLeave) return false; src.splice(from.i, 1); dst.push(st); return true; }
+  if (dst.length >= 7) return false; st.count -= n; dst.push({ uid: st.uid, count: n }); return true;
+}
+function bindSlots(rows, draw) {
+  const box = $('#mbox .slots'); if (!box) return;
+  const redraw = () => { const y = $('#mbox').scrollTop; draw(); $('#mbox').scrollTop = y; }; // modal() przewija na górę
+  $('#slotN')?.addEventListener('input', e => { $('#slotV').textContent = e.target.value; });
+  box.onclick = e => {
+    e.stopPropagation();
+    if (e.target.closest('[data-slotdiv]')) { slotDivide = !slotDivide; return redraw(); }
+    if (e.target.closest('[data-slotno]')) { slotSplit = null; slotSel = null; return redraw(); }
+    if (e.target.closest('[data-slotok]')) { if (slotSplit && !slotMove(rows, slotSplit.from, slotSplit.to, +$('#slotN').value)) say('Nie da się tak podzielić — brak wolnego slotu albo inny oddział.'); slotSplit = null; slotSel = null; slotDivide = false; return redraw(); }
+    const el = e.target.closest('[data-slot]'); if (!el) return;
+    const [r, i] = el.dataset.slot.split(':').map(Number), st = rows[r].army[i];
+    if (!slotSel) { if (st) slotSel = { r, i }; return redraw(); }
+    const from = slotSel, to = { r, i }; slotSel = null;
+    if (from.r === r && from.i === i) return redraw();
+    if ((e.shiftKey || slotDivide) && rows[from.r].army[from.i].count > 1) { slotSel = from; slotSplit = { from, to }; return redraw(); }
+    if (!slotMove(rows, from, to)) say(rows[from.r].army.length <= rows[from.r].min ? 'Bohater musi zachować przynajmniej jeden oddział.' : 'Brak wolnego slotu.');
+    slotDivide = false; redraw();
+  };
+}
 // spotkanie dwóch bohaterów gracza: przenoszenie oddziałów (każdy musi zachować choć jeden)
 function meetScreen(a, b) {
   return new Promise(resolve => {
-    const col = (h, from) => `<div class="grow"><b>${esc(h.name)}</b><div class="list">${h.army.map((s, i) => `<button class="li" data-a="${from}:${i}" ${h.army.length > 1 ? '' : 'disabled'}>${iconHTML(unitSprite(UNITS[s.uid], false, 2), 36)} ${esc(UNITS[s.uid].name)} × ${s.count} ${from === 'a' ? '→' : '←'}</button>${s.count > 1 ? `<button data-a="${from}h:${i}" title="Przenieś połowę">½ ${from === 'a' ? '→' : '←'}</button>` : ''}`).join('')}</div></div>`;
-    const draw = () => modal(`<h2>Spotkanie</h2><p class="muted">Kliknij oddział, żeby przenieść go do drugiego bohatera.</p><div class="row" style="align-items:flex-start">${col(a, 'a')}${col(b, 'b')}</div><div class="row"><span class="sep"></span><button class="main" data-a="x">Gotowe</button></div>`, act => {
-      if (act === 'x') { closeModal(); renderPanel(); resolve(); return; }
-      const [fr, i] = act.split(':'), from = fr[0], half = fr[1] === 'h', src = from === 'a' ? a : b, dst = from === 'a' ? b : a, st = src.army[+i];
-      if (st && half) { const n = st.count >> 1; if (n && addUnits(dst.army, st.uid, n)) st.count -= n; }
-      else if (st && src.army.length > 1 && addUnits(dst.army, st.uid, st.count)) src.army.splice(+i, 1);
-      draw();
-    });
+    slotSel = slotSplit = null; slotDivide = false;
+    const rows = [{ label: a.name, army: a.army, min: 1 }, { label: b.name, army: b.army, min: 1 }];
+    const draw = () => { modal(`<h2>Spotkanie</h2>${slotsHTML(rows)}<div class="row"><span class="sep"></span><button class="main" data-a="x">Gotowe</button></div>`, () => { closeModal(); renderPanel(); resolve(); }); bindSlots(rows, draw); };
     draw();
   });
 }
@@ -620,13 +656,15 @@ function townScreen(t) {
       }
       return html;
     };
+    slotSel = slotSplit = null; slotDivide = false;
+    const rows = () => { const h = heroInTown(G, t); return [{ label: 'Garnizon', army: t.garrison, min: 0 }, ...(h ? [{ label: h.name, army: h.army, min: 1 }] : [])]; };
     const draw = () => {
       const h = heroInTown(G, t);
       modal(`<div class="townhead"><h2 style="color:${f.color};margin:0">${f.symbol} ${esc(t.name)}</h2><span>💰 <b>${p.gold}</b> zł · +${income(G, p)}/dzień${t.builtToday ? ' · dziś już budowano' : ''}</span><span class="sep"></span><button data-a="v:hall">Ratusz</button><button class="main" data-a="close">Wyjdź</button></div>
         <div class="tview"><canvas id="tv"></canvas><div id="tvbar">${esc(note || 'Witamy w ' + t.name + '!')}</div></div>
         <div class="tsub">${sub()}</div>
-        <div class="row"><span class="muted">${h ? esc(h.name) : 'Brak bohatera'}:</span>${h ? armyHTML(h.army) : ''}</div>
-        <div class="row"><span class="muted">Garnizon:</span>${armyHTML(t.garrison)}${h ? '<span class="sep"></span><button data-a="take">Zabierz garnizon</button><button data-a="leave">Zostaw armię</button>' : ''}</div>`, onAct);
+        ${slotsHTML(rows())}`, onAct);
+      bindSlots(rows(), () => { renderPanel(); draw(); });
       const tv = townView(f, t, color), cv = $('#tv');
       cv.width = tv.canvas.width; cv.height = tv.canvas.height; const cx = cv.getContext('2d'); cx.drawImage(tv.canvas, 0, 0); cx.scale(cv.width / tv.W, cv.height / tv.H);
       if (view !== 'main' && view !== 'hall') { const r = tv.regions.find(r => r.id === view); if (r) { cx.strokeStyle = PAL.yellow; cx.lineWidth = 1; cx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1); } }
@@ -643,9 +681,6 @@ function townScreen(t) {
       if (k === 'up') { const h = heroInTown(G, t), arm = id === 'h' ? h?.army : t.garrison; if (arm) upgradeStack(G, t, arm, +a.split(':')[2]); }
       if (k === 'r1') recruit(G, t, id, 1);
       if (k === 'rm') recruit(G, t, id, 9999);
-      const h = heroInTown(G, t);
-      if (k === 'take' && h) mergeGarrison(t, h);
-      if (k === 'leave' && h && h.army.length > 1) { const keep = h.army.reduce((m, x) => armyValue([x]) > armyValue([m]) ? x : m); for (const x of h.army) if (x !== keep && addUnits(t.garrison, x.uid, x.count)) x.count = 0; h.army = h.army.filter(x => x.count > 0); }
       if (k === 'hire' && !heroInTown(G, t) && G.players[0].gold >= ECON.heroCost) { G.players[0].gold -= ECON.heroCost; sel = spawnHero(G, G.players[0], t, [{ uid: f.units[0].id, count: 10 }], +id); say(`${sel.name} wraca do gry. „Nie ma ludzi niezastąpionych, są tylko nieprzepłaceni.”`); }
       if (k === 'close') { closeModal(); renderHud(); renderPanel(); dirty = true; resolve(); return; }
       renderHud(); renderPanel(); draw();
