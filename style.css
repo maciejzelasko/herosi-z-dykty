@@ -124,3 +124,33 @@ ul.abil { margin: 4px 0; padding-left: 20px; }
 .rank { border-collapse: collapse; width: 100%; font-size: 14px; margin: 4px 0; }
 .rank th, .rank td { padding: 3px 6px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.12); }
 .rank th { color: var(--muted, #8b9bb4); font-weight: 600; }
+/* przegląd królestwa */
+.ktabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 8px; }
+.klist { display: flex; flex-direction: column; gap: 8px; }
+.kcard { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; padding: 8px; background: var(--panel); border: 2px solid var(--panel2); }
+.kcard:hover { border-color: var(--line); }
+.kbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.khead { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.kstats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 10px; font-size: 13px; }
+.kstats span { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px solid var(--panel2); }
+.kstats i { color: var(--muted); font-style: normal; }
+.kslots { display: flex; gap: 3px; flex-wrap: wrap; }
+.kslot { width: 40px; height: 40px; position: relative; background: #181425; border: 2px solid var(--panel2); display: flex; align-items: center; justify-content: center; }
+.kslot.empty { opacity: .5; }
+.kslot .n { position: absolute; right: 0; bottom: 0; background: #181425dd; padding: 0 2px; font-size: 12px; line-height: 1.1; }
+.ktags { display: flex; flex-wrap: wrap; gap: 3px; font-size: 12px; }
+.ktags .art { color: var(--accent, #feae34); }
+.krow { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.krow > div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.kres { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.kres > div { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; background: var(--panel); border: 2px solid var(--panel2); }
+.kres .big { font-size: 26px; line-height: 1.1; } .kres b { font-size: 20px; } .kres .muted { font-size: 12px; text-align: center; }
+.kmines { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.kmines > div { display: flex; align-items: center; gap: 8px; padding: 4px 6px; background: var(--panel); border: 2px solid var(--panel2); font-size: 13px; }
+.kmines > div.none { opacity: .45; }
+@media (max-width: 640px) {
+  .kcard > img { width: 40px; height: 40px; }
+  .kstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kslot { width: 34px; height: 34px; } .kslot img { width: 30px; height: 30px; }
+}

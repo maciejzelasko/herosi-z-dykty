@@ -93,7 +93,8 @@ function icon(sprite, size = 36) {
   c.getContext('2d').drawImage(sprite, 0, 0); c.style.width = c.style.height = size + 'px';
   return c;
 }
-const iconHTML = (sprite, size = 36) => { const c = document.createElement('canvas'); c.width = sprite.width; c.height = sprite.height; c.getContext('2d').drawImage(sprite, 0, 0); return `<img src="${c.toDataURL()}" width="${size}" height="${size}" style="image-rendering:pixelated" alt="">`; };
+const iconURL = new WeakMap(); // sprite → data URL (przegląd królestwa rysuje dziesiątki ikon)
+const iconHTML = (sprite, size = 36) => { if (!iconURL.has(sprite)) { const c = document.createElement('canvas'); c.width = sprite.width; c.height = sprite.height; c.getContext('2d').drawImage(sprite, 0, 0); iconURL.set(sprite, c.toDataURL()); } return `<img src="${iconURL.get(sprite)}" width="${size}" height="${size}" style="image-rendering:pixelated" alt="">`; };
 const sceneCache = new Map();
 function sceneURL(f, color) {
   const k = f.id + color;
@@ -597,17 +598,35 @@ $('#bMus').onclick = () => { toggleMusic(); sndIcon(); };
 $('#bSnd').onclick = () => { toggleMute(); sndIcon(); }; sndIcon();
 document.addEventListener('click', e => { if (e.target.closest('button:not(:disabled)')) sfx('click'); });
 // przegląd królestwa: miasta, bohaterowie, kopalnie, dochód
+// Przegląd królestwa jak w Heroes 3: zakładki bohaterów, miast i skarbca
+let kTab = 'h';
 function kingdom() {
-  const p = G.players[0], ri = resIncome(G, p), towns = G.towns.filter(t => t.owner === 0), heroes = G.heroes.filter(h => h.owner === 0);
-  const mines = MINES.map(m => ({ m, n: G.objects.filter(o => o.type === 'mine' && o.mine === m.id && o.owner === 0).length })).filter(x => x.n);
+  const p = G.players[0], ri = resIncome(G, p), towns = G.towns.filter(t => t.owner === 0), heroes = G.heroes.filter(h => h.owner === 0), goal = GOALS[G.goal] || GOALS.podboj;
+  const slots = army => `<div class="kslots">${[...Array(7)].map((_, i) => { const a = army[i]; return a ? `<div class="kslot" title="${esc(UNITS[a.uid].name)}">${iconHTML(unitSprite(UNITS[a.uid], false, 2), 36)}<span class="n">${a.count}</span></div>` : '<div class="kslot empty"></div>'; }).join('')}</div>`;
+  const stat = (label, v) => `<span><i>${label}</i><b>${v}</b></span>`;
+  const heroCard = h => { const f = FMAP[h.fid];
+    return `<button class="kcard" data-a="h:${h.id}">${iconHTML(heroPortrait(f, h.lid || 0), 56)}<div class="kbody"><div class="khead"><b style="color:${f.color}">${esc(h.name)}</b><span class="muted">poz. ${h.level} · ${esc(f.leaders[h.lid || 0].abilityName)}${h === sel ? ' · wybrany' : ''}</span></div>
+      <div class="kstats">${stat('Atak', h.att)}${stat('Obrona', h.def)}${stat('Moc', h.power || 1)}${stat('Mana', `${h.mana || 0}/${h.maxMana || 0}`)}${stat('Ruch', `${Math.floor(h.mp)}/${mpFull(G, h)}`)}${stat('Morale', h.morale || 0)}${stat('Szczęście', h.luck || 0)}${stat('Dośw.', `${h.xp}/${h.level * 1000}`)}</div>
+      ${slots(h.army)}
+      <div class="ktags">${Object.entries(h.skills || {}).map(([id, l]) => `<span class="tag" title="${esc(SKILLN[id].txt(l))}">${esc(SKILLN[id].name)} ${'I'.repeat(l)}</span>`).join('')}${(h.arts || []).map(id => { const a = artById(id); return `<span class="tag art" title="${esc(artText(a))}">✦ ${esc(a.name)}</span>`; }).join('')}${Object.keys(h.machines || {}).map(k => `<span class="tag" title="${esc(MACHINES[k].desc)}">⚙ ${esc(MACHINES[k].name)}</span>`).join('')}</div></div></button>`; };
+  const townIncome = t => ECON.townIncome + BUILDINGS.reduce((v, b) => v + (t.built[b.id] && b.income || 0), 0);
+  const townCard = t => { const f = FMAP[t.fid], hall = t.built.hall3 ? 'Urząd Marszałkowski' : t.built.hall2 ? 'Urząd Gminy' : 'Ratusz', fort = t.built.walls2 ? 'mury, fosa i baszty' : t.built.walls ? 'mury' : 'bez murów', h = heroInTown(G, t);
+    const recruits = f.units.filter(u => t.built['d' + u.tier]).map(u => { const up = t.built['u' + u.tier] ? UNITS[UPG[u.id]] : u; return `<div class="kslot" title="${esc(up.name)}: do kupienia ${t.pool[u.id] || 0}, przyrost ${weeklyGrowth(t, u)}/tydz.">${iconHTML(unitSprite(up, false, 2), 36)}<span class="n">${t.pool[u.id] || 0}</span></div>`; }).join('');
+    return `<button class="kcard" data-a="t:${t.id}">${iconHTML(townSprite(f, p.color, 1), 56)}<div class="kbody"><div class="khead"><b style="color:${f.color}">${f.symbol} ${esc(t.name)}</b><span class="muted">${esc(hall)} · ${fort} · +${townIncome(t)} zł/dzień${h ? ' · w mieście: ' + esc(h.name) : ''}</span><span class="${t.builtToday ? 'bad' : 'good'}">${t.builtToday ? 'dziś już budowano' : 'można budować'}</span></div>
+      <div class="krow"><div><i class="muted">Garnizon</i>${slots(t.garrison)}</div><div><i class="muted">Do werbunku (przyrost co tydzień)</i><div class="kslots">${recruits || '<span class="muted">brak siedlisk</span>'}</div></div></div></div></button>`; };
+  const mines = MINES.map(m => ({ m, n: G.objects.filter(o => o.type === 'mine' && o.mine === m.id && o.owner === 0).length }));
+  const gold = { miasta: towns.reduce((v, t) => v + townIncome(t), 0), kopalnie: mines.reduce((v, { m, n }) => v + (m.income || 0) * n, 0), umiejętności: heroes.reduce((v, h) => v + [0, 100, 250, 500][h.skills?.gosp || 0], 0) };
+  const treasury = `<div class="kres">${[['💰', 'Złoto', p.gold, income(G, p)], ...RESOURCES.map(r => [r.icon, r.name, p.res[r.id] || 0, ri[r.id] || 0])].map(([ic, n, v, d]) => `<div><span class="big">${ic}</span><b>${v}</b><span class="muted">${esc(n)} · +${d}/dzień</span></div>`).join('')}</div>
+    <h3>Dochód złota</h3><table class="rank">${Object.entries(gold).map(([k, v]) => `<tr><td>${k[0].toUpperCase() + k.slice(1)}</td><td>+${v} zł</td></tr>`).join('')}<tr><td><b>Razem dziennie</b>${FMAP[p.fid].mods.income ? ` <span class="muted">(premia frakcji ×${FMAP[p.fid].mods.income})</span>` : ''}${G.week?.id === 'podatek' ? ' <span class="bad">(Tydzień Nowego Podatku −20%)</span>' : ''}</td><td><b>+${income(G, p)} zł</b></td></tr></table>
+    <h3>Kopalnie</h3><div class="kmines">${mines.map(({ m, n }) => `<div class="${n ? '' : 'none'}">${iconHTML(objSprite(m.id, n ? p.color : null, RES), 44)}<b>${n}×</b><span>${esc(m.name)}<br><span class="muted">${mineText(m)}${n > 1 ? ' każda' : ''}</span></span></div>`).join('')}</div>
+    <p class="row"><button data-a="rank">📊 Sondaż Poparcia</button><button data-a="puzzle">🗺 Mapa skarbu (${(p.obelisks || []).length}/6)</button></p>`;
+  const tabs = [['h', `Bohaterowie (${heroes.length}/${MAXH})`], ['t', `Miasta (${towns.length})`], ['s', 'Skarbiec']];
   modal(`<h2>Przegląd królestwa</h2>
-    <p><span class="tag">Cel: ${esc((GOALS[G.goal] || GOALS.podboj).name)}</span> ${esc((GOALS[G.goal] || GOALS.podboj).desc)}</p>
-    <p>Dzień ${G.day}, tydzień ${Math.ceil(G.day / 7)}${G.week ? ` — <i>${esc(G.week.name)}</i>` : ''}. Dochód dzienny: <b>${income(G, p)} zł</b> ${RESOURCES.map(r => ri[r.id] ? `+${ri[r.id]}${r.icon}` : '').join(' ')}</p>
-    <h3>Miasta (${towns.length})</h3><div class="list">${towns.map(t => `<button class="li" data-a="t:${t.id}" style="text-align:left">${iconHTML(townSprite(FMAP[t.fid], p.color, 1), 48)}<span class="grow"><b>${esc(t.name)}</b> <span class="muted">${esc(FMAP[t.fid].name)} · budynków ${Object.keys(t.built).length}${t.builtToday ? ' · dziś już budowano' : ''}</span><div class="row" style="margin:2px 0">${armyHTML(t.garrison, 28)}</div></span></button>`).join('')}</div>
-    <h3>Bohaterowie (${heroes.length})</h3><div class="list">${heroes.map(h => `<button class="li" data-a="h:${h.id}" style="text-align:left">${iconHTML(heroPortrait(FMAP[h.fid], h.lid || 0), 40)}<span class="grow"><b>${esc(h.name)}</b> <span class="muted">poz. ${h.level} · ruch ${Math.floor(h.mp)}/${h.mpMax} · mana ${h.mana || 0} · armia ~${armyValue(h.army)} zł</span><div class="row" style="margin:2px 0">${armyHTML(h.army, 28)}</div></span></button>`).join('')}</div>
-    <p><button data-a="rank">📊 Sondaż Poparcia</button> <button data-a="puzzle">🗺 Mapa skarbu (${(p.obelisks || []).length}/6)</button></p>
-    <h3>Kopalnie</h3><p>${mines.map(({ m, n }) => `${n} × ${esc(m.name)} <span class="muted">(${mineText(m)})</span>`).join('<br>') || '<span class="muted">brak — przejmij jakąś</span>'}</p>
+    <p class="muted">Dzień ${G.day}, tydzień ${Math.ceil(G.day / 7)}${G.week ? ` — <i>${esc(G.week.name)}</i>` : ''}${G.month ? ` · <i>${esc(G.month.name)}</i>` : ''} · cel: <b>${esc(goal.name)}</b> — ${esc(goal.desc)}</p>
+    <div class="ktabs">${tabs.map(([k, n]) => `<button data-a="tab:${k}" class="${kTab === k ? 'main' : ''}">${n}</button>`).join('')}</div>
+    <div class="klist">${kTab === 'h' ? heroes.map(heroCard).join('') || '<p class="muted">Brak bohaterów — najmij kogoś w Barze Mlecznym.</p>' : kTab === 't' ? towns.map(townCard).join('') || '<p class="muted">Brak miast.</p>' : treasury}</div>
     <div class="row"><span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, a => {
+    if (a.startsWith('tab:')) { kTab = a.slice(4); return kingdom(); }
     closeModal();
     if (a === 'puzzle') return puzzleScreen();
     if (a === 'rank') return ranking();
