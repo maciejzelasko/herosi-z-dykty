@@ -20,7 +20,7 @@ node js/balance.js 144
 
 - 7 frakcji, każda z 6 jednostkami (plus wersje 2.0) i 8 przywódcami z własnymi umiejętnościami
 - Przegląd królestwa z zakładkami: bohaterowie (cechy, sloty armii, umiejętności, artefakty), miasta (garnizon, rekruci do kupienia), skarbiec (dochód, kopalnie)
-- Jeziora z wyspami: Stocznia w Likwidacji sprzedaje łódź, łodzią pływa się po wodzie i wyławia dryfujące paczki; zejście na ląd kończy ruch, łódź zostaje przy brzegu; AI też kupuje łodzie i pływa po wyspy. Na jeziorach czekają piraci i strzeżone paczki: bitwa toczy się na pokładach, bez machin wojennych
+- Jeziora z wyspami: Stocznia w Likwidacji sprzedaje łódź, łodzią pływa się po wodzie i wyławia dryfujące paczki; zejście na ląd kończy ruch, łódź zostaje przy brzegu; AI też kupuje łodzie i pływa po wyspy. Na jeziorach czekają piraci i strzeżone paczki: bitwa toczy się na pokładach, bez machin wojennych. Piratów i bohaterów w łodziach można zaatakować z brzegu (abordaż), a łódź pokonanego zostaje na wodzie
 - Kampania: cztery misje na stałych mapach z fabułą, własnymi celami (np. 50 000 zł w 42 dni) i terminami; ukończona misja odblokowuje następną, a najbardziej doświadczony bohater przechodzi dalej jako weteran (poziom, umiejętności, czary, artefakty)
 - Tawerna (do 3 bohaterów), areszt z więźniami do uwolnienia, zdobywanie miast, panel boczny z bohaterami i miastami
 - Edytor map: malowanie terenu (trawa, droga, piasek, woda, las, góry), stawianie obiektów ze strażą, zapis własnej mapy i gra na niej; ostrzega, gdy miasta są odcięte

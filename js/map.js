@@ -214,7 +214,9 @@ export const learnSkill = (h, id) => { (h.skills ||= {})[id] = Math.min(3, (h.sk
 const isWater = (G, x, y) => G.tiles[y * MW + x] === 2;
 const canStep = (G, sea, x, y) => x >= 0 && y >= 0 && x < MW && y < MH && (sea
   ? isWater(G, x, y) || (passable(G, x, y) && !thingAt(G, x, y))
-  : passable(G, x, y) || (isWater(G, x, y) && G.objects.some(o => o.type === 'boat' && o.x === x && o.y === y)));
+  : passable(G, x, y) || (isWater(G, x, y) && shoreTarget(G, x, y)));
+// z lądu na wodę: wsiadanie do łodzi albo abordaż (piraci, bohater w łodzi) bez schodzenia z brzegu
+const shoreTarget = (G, x, y) => { const t = thingAt(G, x, y); return t && (t.kind === 'hero' || t.obj.type === 'boat' || t.obj.type === 'monster'); };
 export function leaveBoat(G, h) { if (h.boat) { G.objects.push({ id: G.nextId++, x: h.x, y: h.y, type: 'boat' }); h.boat = false; } }
 // Dijkstra (kolejka kubełkowa co pół punktu ruchu); obiekty zatrzymują ruch (można na nie wejść, nie przez nie)
 export function distMap(G, h) {
@@ -401,7 +403,7 @@ function applyArt(h, a, sign = 1) {
 export function giveArt(from, to, id) { const a = artById(id); if (!a || !(from.arts || []).includes(id)) return false; applyArt(from, a, -1); applyArt(to, a); return true; }
 const freeArt = G => ARTS.find(a => !G.heroes.some(x => (x.arts || []).includes(a.id)) && !G.objects.some(q => q.type === 'art' && q.art === a.id));
 export function dismissHero(G, h) { if (G.heroes.filter(x => x.owner === h.owner).length + G.towns.filter(t => t.owner === h.owner).length < 2) return false; killHero(G, h); return true; }
-function killHero(G, h) { G.heroes.splice(G.heroes.indexOf(h), 1); }
+function killHero(G, h) { leaveBoat(G, h); G.heroes.splice(G.heroes.indexOf(h), 1); }
 function checkElim(G) {
   for (const p of G.players) if (p.alive && !G.towns.some(t => t.owner === p.id) && !G.heroes.some(h => h.owner === p.id)) {
     p.alive = false;
@@ -507,9 +509,10 @@ export async function interact(G, h, th) {
     if (p.human) msg(G, `Wyłowiona paczka: ${o.amount} zł i 3 ${RESN[o.res].icon}. Nadawca nieznany, zwrot niemożliwy.`);
     h.x = o.x; h.y = o.y; return true;
   }
+  const ashore = !h.boat && isWater(G, o.x, o.y); // abordaż z brzegu: bohater zostaje na lądzie
   if (o.type === 'monster' && o.guard) { // bandy przy dużej przewadze uciekają albo chcą się przyłączyć
     const ratio = armyValue(h.army) / Math.max(1, armyValue(o.guard.army)), g = o.guard.army[0];
-    const take = () => { G.objects.splice(G.objects.indexOf(o), 1); h.x = o.x; h.y = o.y; return true; };
+    const take = () => { G.objects.splice(G.objects.indexOf(o), 1); if (ashore) return false; h.x = o.x; h.y = o.y; return true; };
     if (ratio > 7) { gainXp(G, h, armyValue(o.guard.army) / 16); if (p.human) msg(G, `${UNITS[g.uid].name} uciekają na widok twojej armii. Zostaje tylko kurz.`); return take(); }
     if (ratio > 3 - 0.5 * sk(h, 'dyplo')) {
       const cost = Math.round(armyValue(o.guard.army) * 0.6 * (1 - 0.2 * sk(h, 'dyplo'))), fits = h.army.length < 7 || h.army.some(a => a.uid === g.uid);
@@ -519,7 +522,7 @@ export async function interact(G, h, th) {
   }
   if (o.guard && !(await fight(G, h, th))) return false;
   if (!G.heroes.includes(h)) return false;
-  if (o.type === 'monster') { G.objects.splice(G.objects.indexOf(o), 1); h.x = o.x; h.y = o.y; return true; }
+  if (o.type === 'monster') { G.objects.splice(G.objects.indexOf(o), 1); if (ashore) return false; h.x = o.x; h.y = o.y; return true; }
   if (o.type === 'agency') {
     if (o.owner !== h.owner) { o.owner = h.owner; if (p.human) msg(G, `${AGENCY} przejęta. Umowy śmieciowe gotowe do podpisu.`); }
     if (p.human) await G.hooks.agency?.(o, h);
