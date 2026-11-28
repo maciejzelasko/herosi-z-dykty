@@ -16,12 +16,12 @@ export function addUnits(army, uid, count) {
   return true;
 }
 
-export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now() % 1e9, difficulty = 'normalny', size = 'srednia', goal = 'podboj' }) {
+export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now() % 1e9, difficulty = 'normalny', size = 'srednia', goal = 'podboj', goalGold = 0, days = 0 }) {
   const SZ = SIZES[size] || SIZES.srednia; setSize(SZ.w, SZ.h); const K = MW * MH / (36 * 28); // liczby obiektów rosną z powierzchnią
   const r = mulberry(seed);
   const others = FACTIONS.map(f => f.id).filter(id => id !== humanFid).sort(() => r() - 0.5).slice(0, opponents);
   const D0 = DIFF[difficulty] || DIFF.normalny;
-  const G = { seed, r, difficulty, goal, mw: MW, mh: MH, day: 1, tiles: new Uint8Array(MW * MH), blockedTiles: new Set(), objects: [], players: [], heroes: [], towns: [], nextId: 1, log: [], over: null, hooks: {} };
+  const G = { seed, r, difficulty, goal, goalGold, days, mw: MW, mh: MH, day: 1, tiles: new Uint8Array(MW * MH), blockedTiles: new Set(), objects: [], players: [], heroes: [], towns: [], nextId: 1, log: [], over: null, hooks: {} };
   const corners = [[4, 4], [MW - 5, MH - 5], [MW - 5, 4], [4, MH - 5]];
   // teren: plamy lasu, gór, wody
   const T = G.tiles, set = (x, y, t) => { if (x >= 0 && y >= 0 && x < MW && y < MH) T[y * MW + x] = t; };
@@ -269,7 +269,7 @@ export function newDay(G) {
     p.gold += inc;
     for (const [k, n] of Object.entries(resIncome(G, p))) p.res[k] = (p.res[k] || 0) + n;
   }
-  if (G.goal === 'bogactwo' && G.players[0].alive && G.players[0].gold >= 50000) G.over = 'win';
+  if (G.goal === 'bogactwo' && G.players[0].alive && G.players[0].gold >= (G.goalGold || 50000)) G.over = 'win';
   if ((G.day - 1) % 7 === 0) { // nowy tydzień: wydarzenie z efektem
     let ev = WEEKS[Math.floor(G.r() * WEEKS.length)];
     if (G.r() < 0.3) { const pool = FACTIONS.flatMap(f => f.units.filter(u => u.tier <= 3)), u = pool[Math.floor(G.r() * pool.length)]; ev = { id: 'jednostka', uid: u.id, name: `Tydzień: ${u.name}`, desc: `Moda na ${u.name}: podwójny przyrost tej jednostki w miastach, które mają jej siedlisko.` }; }
@@ -296,6 +296,7 @@ export function newDay(G) {
   for (const h of G.heroes) { h.mp = mpFull(G, h); h.mana = Math.min(h.maxMana, h.mana + 2 + 2 * sk(h, 'mistyka')); }
   reveal(G);
   for (const t of G.towns) t.builtToday = false;
+  if (G.days && G.day > G.days && !G.over) G.over = 'lose'; // misja z terminem
 }
 
 export const weeklyGrowth = (t, u) => Math.round(u.growth * (t.built.horde && u.tier <= 2 ? 1.5 : 1));

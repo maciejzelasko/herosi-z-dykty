@@ -1,5 +1,5 @@
 // UI: mapa, bitwa, miasto, menu. Grafika na niskiej rozdzielczości + warstwa tekstu w pełnej rozdzielczości.
-import { SKILLS, SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, GRAAL, DIFF, artById, UPG, abilityText, SPELLS, SPELLN, ARTS, artText, MARKET, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText, buildingName, buildingDesc } from './data.js';
+import { SKILLS, SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, goalDesc, CAMPAIGN, GRAAL, DIFF, artById, UPG, abilityText, SPELLS, SPELLN, ARTS, artText, MARKET, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText, buildingName, buildingDesc } from './data.js';
 import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js';
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
@@ -116,7 +116,7 @@ function menu() {
     <div class="row"><span>Poziom:</span>${Object.entries(DIFF).map(([k, d]) => `<button data-a="d:${k}" class="${k === diff ? 'main' : ''}">${d.name}</button>`).join('')}</div>
     <div class="row"><span>Mapa:</span>${Object.entries(SIZES).map(([k, d]) => `<button data-a="m:${k}" class="${k === msize ? 'main' : ''}">${d.name}</button>`).join('')}<span>Cel:</span>${Object.entries(GOALS).map(([k, d]) => `<button data-a="g:${k}" title="${esc(d.desc)}" class="${k === goal ? 'main' : ''}">${d.name}</button>`).join('')}</div>
     <div class="row"><span>Przeciwnicy:</span>${[1, 2, 3].map(n => `<button data-a="o:${n}" class="${n === opp ? 'main' : ''}">${n}</button>`).join('')}
-      <span class="sep"></span>${saveInfo(SAVE) ? `<button data-a="load" title="${esc(saveInfo(SAVE))}">Wczytaj</button>` : ''}${saveInfo(AUTO) ? `<button data-a="auto" title="${esc(saveInfo(AUTO))}">Autozapis</button>` : ''}<button data-a="bal">Test balansu</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
+      <span class="sep"></span>${saveInfo(SAVE) ? `<button data-a="load" title="${esc(saveInfo(SAVE))}">Wczytaj</button>` : ''}${saveInfo(AUTO) ? `<button data-a="auto" title="${esc(saveInfo(AUTO))}">Autozapis</button>` : ''}<button data-a="bal">Test balansu</button><button data-a="camp">📜 Kampania</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
   a => {
     if (a.startsWith('f:')) { chosen = a.slice(2); chosenLid = 0; menu(); }
     else if (a.startsWith('o:')) { opp = +a.slice(2); menu(); }
@@ -125,6 +125,7 @@ function menu() {
     else if (a.startsWith('g:')) { goal = a.slice(2); menu(); }
     else if (a === 'go') briefing();
     else if (a === 'bal') balanceScreen();
+    else if (a === 'camp') campaignScreen();
     else if (a === 'load') loadGame(SAVE);
     else if (a === 'auto') loadGame(AUTO);
   });
@@ -160,13 +161,34 @@ function balanceScreen() {
   }, 50);
 }
 
+// ---------- kampania: misje po kolei, postęp w przeglądarce ----------
+const CAMP = 'herosi-kampania';
+const campDone = () => { try { return +localStorage.getItem(CAMP) || 0; } catch { return 0; } };
+function campaignScreen() {
+  const done = campDone();
+  modal(`<h2>📜 Kampania</h2><p class="muted">Cztery misje po kolei: każda na stałej mapie, z własnym celem. Ukończona misja odblokowuje następną.</p>
+    <div class="list">${CAMPAIGN.map((m, i) => { const f = FMAP[m.fid]; return `<button class="li" data-a="m:${i}" style="text-align:left" ${i > done ? 'disabled' : ''}>${iconHTML(heroPortrait(f), 44)}<div class="grow"><b>${i + 1}. ${esc(m.name)}</b> ${i < done ? '✅' : i > done ? '🔒' : '▶'} <span class="unitinfo">${esc(f.name)} · mapa ${esc(SIZES[m.size].name.toLowerCase())} · ${esc(DIFF[m.difficulty].name.toLowerCase())} · ${esc(goalDesc(m.goal, m))}</span></div></button>`; }).join('')}</div>
+    <div class="row"><button data-a="back">◀ Wróć</button></div>`, a => { if (a === 'back') menu(); else if (a.startsWith('m:')) { chosenLid = 0; missionBriefing(+a.slice(2)); } });
+}
+function missionBriefing(i) {
+  const m = CAMPAIGN[i], f = FMAP[m.fid];
+  modal(`<img class="scene" src="${sceneURL(f, f.color)}" alt="">
+    <h2 style="color:${f.color}">Misja ${i + 1}: ${esc(m.name)}</h2>
+    <p class="quote">${esc(m.story)}</p>
+    <p><span class="tag">Cel</span> ${esc(goalDesc(m.goal, m))}</p>
+    <p><span class="tag" style="color:${f.color}">${f.symbol} ${esc(f.name)}</span> ${esc(traitText(f))}</p>
+    <h3>Wybierz przywódcę</h3><div class="grid lgrid">${leaderCards(f, chosenLid, 'l')}</div>
+    <div class="row"><button data-a="back">◀ Misje</button><span class="sep"></span><button class="main" data-a="start">Do boju!</button></div>`,
+  a => { if (a === 'back') campaignScreen(); if (a === 'start') { chosen = m.fid; start({ humanFid: m.fid, opponents: m.opponents, difficulty: m.difficulty, size: m.size, goal: m.goal, goalGold: m.gold, days: m.days, seed: m.seed }, i); } if (a.startsWith('l:')) { chosenLid = +a.slice(2); missionBriefing(i); } });
+}
+
 // ---------- gra na mapie ----------
-function start() {
+function start(opts = { humanFid: chosen, opponents: opp, difficulty: diff, size: msize, goal }, mission) {
   closeModal();
-  G = newGame({ humanFid: chosen, humanLid: chosenLid, opponents: opp, difficulty: diff, size: msize, goal });
-  G.humanFid = chosen; G.humanLid = chosenLid;
+  G = newGame({ ...opts, humanLid: chosenLid });
+  G.humanFid = chosen; G.humanLid = chosenLid; G.mission = mission;
   enterGame();
-  say(`Dzień 1. ${FMAP[chosen].leaders[chosenLid].name}: ${FMAP[chosen].leaders[chosenLid].quote}`);
+  say(`Dzień 1. ${FMAP[chosen].leaders[chosenLid].name}: ${FMAP[chosen].leaders[chosenLid].quote}${mission !== undefined ? ` Misja: ${goalDesc(G.goal, { gold: G.goalGold, days: G.days })}` : ''}`);
 }
 // zapis gry w przeglądarce (localStorage): stan bez płócien i funkcji
 const SAVE = 'herosi-zapis', AUTO = 'herosi-autozapis';
@@ -624,7 +646,7 @@ function kingdom() {
     <p class="row"><button data-a="rank">📊 Sondaż Poparcia</button><button data-a="puzzle">🗺 Mapa skarbu (${(p.obelisks || []).length}/6)</button></p>`;
   const tabs = [['h', `Bohaterowie (${heroes.length}/${MAXH})`], ['t', `Miasta (${towns.length})`], ['s', 'Skarbiec']];
   modal(`<h2>Przegląd królestwa</h2>
-    <p class="muted">Dzień ${G.day}, tydzień ${Math.ceil(G.day / 7)}${G.week ? ` — <i>${esc(G.week.name)}</i>` : ''}${G.month ? ` · <i>${esc(G.month.name)}</i>` : ''} · cel: <b>${esc(goal.name)}</b> — ${esc(goal.desc)}</p>
+    <p class="muted">Dzień ${G.day}, tydzień ${Math.ceil(G.day / 7)}${G.week ? ` — <i>${esc(G.week.name)}</i>` : ''}${G.month ? ` · <i>${esc(G.month.name)}</i>` : ''} · ${G.mission !== undefined ? `misja: <b>${esc(CAMPAIGN[G.mission].name)}</b> · ` : ''}cel: <b>${esc(goal.name)}</b> — ${esc(goalDesc(G.goal, { gold: G.goalGold, days: G.days }))}${G.days ? ` (zostało ${Math.max(0, G.days - G.day + 1)} dni)` : ''}</p>
     <div class="ktabs">${tabs.map(([k, n]) => `<button data-a="tab:${k}" class="${kTab === k ? 'main' : ''}">${n}</button>`).join('')}</div>
     <div class="klist">${kTab === 'h' ? heroes.map(heroCard).join('') || '<p class="muted">Brak bohaterów — najmij kogoś w Barze Mlecznym.</p>' : kTab === 't' ? towns.map(townCard).join('') || '<p class="muted">Brak miast.</p>' : treasury}</div>
     <div class="row"><span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, a => {
@@ -648,7 +670,14 @@ async function endDay() {
   busy = false; afterAction();
 }
 function gameOver() {
-  const win = G.over === 'win', f = FMAP[chosen], L = f.leaders[chosenLid];
+  const win = G.over === 'win', f = FMAP[chosen], L = f.leaders[chosenLid], mi = G.mission;
+  if (mi !== undefined) { // misja kampanii: postęp, epilog, następna misja albo powtórka
+    const m = CAMPAIGN[mi], next = CAMPAIGN[mi + 1];
+    if (win) try { localStorage.setItem(CAMP, String(Math.max(campDone(), mi + 1))); } catch { /* bez zapisu postępu */ }
+    return modal(`<h2>${win ? 'Misja wykonana!' : 'Misja nieudana'}</h2><p class="quote">${esc(win ? m.outro : G.days && G.day > G.days ? 'Termin minął. Sponsorzy wycofali się, a sztab rozjechał się do domów.' : 'Twoja frakcja zniknęła z mapy. Komentatorzy już piszą, że „to było do przewidzenia”.')}</p>
+      <p class="muted">${esc(m.name)} · dzień ${G.day}.</p><div class="row"><button data-a="camp">📜 Kampania</button><span class="sep"></span>${win ? (next ? `<button class="main" data-a="next">Misja ${mi + 2}: ${esc(next.name)} ▶</button>` : '<button class="main" data-a="camp">Kampania ukończona!</button>') : '<button class="main" data-a="retry">Spróbuj ponownie</button>'}</div>`,
+      a => { if (a === 'next') { chosenLid = 0; missionBriefing(mi + 1); } else if (a === 'retry') missionBriefing(mi); else campaignScreen(); });
+  }
   modal(`<h2>${win ? 'Zwycięstwo!' : 'Koniec kadencji'}</h2>
     <p>${win && G.goal === 'graal' && G.grail?.found ? `${esc(L.name)} podpisuje Złoty Kontrakt i przejmuje kraj bez wyborów. ${esc(L.quote)}` : win && G.goal === 'bogactwo' && G.players[0].gold >= 50000 ? `Skarbiec pęka w szwach. ${esc(L.name)} kupuje kraj za gotówkę.` : win ? `${esc(L.name)} przejmuje cały kraj. ${esc(L.quote)}` : 'Twoja frakcja zniknęła z mapy. Komentatorzy już piszą, że „to było do przewidzenia”.'}</p>
     <p class="muted">Dzień ${G.day}.</p><div class="row"><span class="sep"></span><button class="main" data-a="new">Nowa gra</button></div>`, () => menu());
