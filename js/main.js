@@ -260,7 +260,7 @@ function drawMap() {
   const items = [];
   const seen = (x, y) => !G.fog || G.fog[y * MW + x];
   for (const o of G.objects) if (seen(o.x, o.y)) items.push([o.y, () => {
-    if (o.type === 'monster') { blit(pc, shadowSprite(RES), o.x * T - cx + 3, o.y * T - cy + 25); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], true, RES), o.x * T - cx - 1, o.y * T - cy - 3); return; }
+    if (o.type === 'monster') { const wet = G.tiles[o.y * MW + o.x] === 2; if (!wet) blit(pc, shadowSprite(RES), o.x * T - cx + 3, o.y * T - cy + 25); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], true, RES), o.x * T - cx - 1, o.y * T - cy - 3 - (wet ? 6 : 0)); if (wet) blit(pc, objSprite('hull', null, RES), o.x * T - cx - 1, o.y * T - cy - 1); return; } // piraci w łodzi
     const s = objSprite(o.type === 'mine' ? o.mine : o.type === 'res' ? 'r_' + o.res : o.type === 'site' ? o.site : o.type, (o.type === 'mine' || o.type === 'agency') && o.owner >= 0 ? G.players[o.owner].color : null, RES);
     blit(pc, s, o.x * T - cx - 1, o.y * T - cy - 1);
     if (o.guard) { blit(pc, shadowSprite(RES), o.x * T - cx - 10, o.y * T - cy + 24); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], true, RES), o.x * T - cx - 12, o.y * T - cy - 4); }
@@ -583,7 +583,7 @@ function describe(th) {
   if (th.kind === 'hero' && th.obj.owner === 0) return `${th.obj.name}: twój bohater.`;
   if (th.kind === 'hero') return `${th.obj.name}: armia ~${armyValue(th.obj.army)} zł. Stuknij ponownie, aby zaatakować.`;
   const o = th.obj, g = o.guard ? ` Strzeże: ${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name}.` : '';
-  if (o.type === 'monster') return `${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name} (${specText(UNITS[o.guard.army[0].uid])}). Stuknij ponownie, aby zaatakować.`;
+  if (o.type === 'monster') return `${G.tiles[o.y * MW + o.x] === 2 ? 'Piraci: ' : ''}${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name} (${specText(UNITS[o.guard.army[0].uid])}). Stuknij ponownie, aby zaatakować${G.tiles[o.y * MW + o.x] === 2 ? ' (bitwa na pokładach, bez machin)' : ''}.`;
   const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
   const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'boat' ? 'Łódź. Wsiądź, żeby pływać po jeziorze; zejście na ląd kończy ruch' : o.type === 'flotsam' ? `Dryfująca paczka (${o.amount} zł i 3 ${RESN[o.res].icon}), tylko z łodzi` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
   return `${what}.${g} Stuknij ponownie, aby iść.`;
@@ -1028,7 +1028,7 @@ function drawBattle() {
   }
   if (BT.targeting && s) { const sp = SPELLN[BT.targeting]; for (const q of alive(b)) if ((sp.target === 'any' || (sp.target === 'enemy') === (q.side !== s.side)) && !(q.side !== s.side && q.u.sp.immune)) { const v = vis(q.x, q.y); blit(pc, hexMark('cyan', true, RES), v.x * T, v.y * T - 2); } }
   if (BT.hover && !BT.anim) { const v = vis(BT.hover.x, BT.hover.y); blit(pc, hexMark('white', false, RES), v.x * T, v.y * T - 2); }
-  for (const k of b.obst) { const [x, y] = k.split(',').map(Number), v = vis(x, y); blit(pc, obstacleSprite(({ forest: [4, 4, 0], sand: [0, 2, 0], road: [1, 3, 2], rocky: [0, 0, 4], town: [1, 3, 2] }[BT.terrain] || [0, 1, 2, 3, 4])[(x * 7 + y * 3) % ({ forest: 3, sand: 3, road: 3, rocky: 3, town: 3 }[BT.terrain] || 5)], RES), v.x * T - 1, v.y * T - 1); }
+  for (const k of b.obst) { const [x, y] = k.split(',').map(Number), v = vis(x, y); blit(pc, obstacleSprite(({ forest: [4, 4, 0], sand: [0, 2, 0], road: [1, 3, 2], rocky: [0, 0, 4], town: [1, 3, 2], water: [5, 6, 5] }[BT.terrain] || [0, 1, 2, 3, 4])[(x * 7 + y * 3) % ({ forest: 3, sand: 3, road: 3, rocky: 3, town: 3 }[BT.terrain] || 5)], RES), v.x * T - 1, v.y * T - 1); }
   if (b.walls) for (const w of b.walls.segs) {
     const st = w.hp <= 0 ? 2 : w.gate ? 'gate' : w.hp < w.max / 2 ? 1 : 0;
     const v = vis(b.walls.x, w.y);

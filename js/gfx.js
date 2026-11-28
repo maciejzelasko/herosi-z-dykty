@@ -515,9 +515,12 @@ export function wallSprite(style, state, S = 1) {
 
 // ---------- przeszkody na polu bitwy ----------
 export function obstacleSprite(v, S = 2) {
-  return make('ob' + (v % 5), 32, 32, pt => {
+  return make('ob' + (v % 7), 32, 32, pt => {
     const { r, e, l, poly } = pt;
-    switch (v % 5) {
+    switch (v % 7) {
+      case 5: e(16, 27, 9, 3, 'dbrown'); r(9, 9, 14, 18, 'brown'); e(16, 9, 7, 2, 'tan'); for (const y of [12, 22]) r(8, y, 16, 2, 'dgray'); r(11, 14, 2, 6, 'tan'); break; // beczka po śledziach
+      case 6: e(16, 28, 7, 2.5, 'dbrown'); r(14, 0, 4, 28, 'dbrown'); r(15, 0, 1, 28, 'brown'); r(6, 6, 20, 2, 'dbrown'); l(7, 8, 3, 28, 'tan'); l(25, 8, 29, 28, 'tan'); r(17, 1, 8, 5, 'red'); break; // maszt z olinowaniem
+
       case 0: e(16, 24, 12, 7, 'dgray'); e(13, 19, 8, 7, 'gray'); e(20, 22, 6, 5, 'dgray'); r(10, 14, 4, 2, 'lgray'); break; // głaz
       case 1: for (const [x, y] of [[8, 24], [24, 26], [16, 14]]) { poly([[x - 5, y + 4], [x, y - 10], [x + 5, y + 4]], 'orange'); r(x - 3, y - 3, 6, 2, 'white'); r(x - 6, y + 3, 12, 2, 'black'); } break; // pachołki
       case 2: e(16, 22, 13, 7, 'dbrown'); e(16, 22, 10, 5, 'blue'); e(13, 21, 4, 1.5, 'cyan'); break; // dziura w asfalcie z wodą
@@ -683,7 +686,7 @@ function tuft(x, px, py, S, rnd) {
 // motywy pól bitwy zależne od terenu mapy: [góra, dół, łaty, siatka, kępki]
 const FIELD = {
   grass: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1], forest: ['#3e7a3a', '#2e5f33', '#264f2c', 'dgreen', 1], sand: ['#d9b57a', '#c49a62', '#b98c58', 'brown', 0.3],
-  road: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1], rocky: ['#7a8a6a', '#5f6e56', '#4f5c48', 'dgray', 0.4], town: ['#8b9bb4', '#6f7f99', '#5a6988', 'dgray', 0],
+  road: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1], water: ['#be8a5a', '#a8744a', '#9a6a44', 'dbrown', 0], rocky: ['#7a8a6a', '#5f6e56', '#4f5c48', 'dgray', 0.4], town: ['#8b9bb4', '#6f7f99', '#5a6988', 'dgray', 0],
 };
 export function renderField(cols, rows, seed = 1, S = 2, top = 0, side = 0, theme = 'grass') {
   const W = (cols + 0.5) * TS + 2 * side, H = (rows - 1) * HEX.ry + 2 * HEX.hh + top, c = canvas(W * S, H * S), x = c.getContext('2d'), rnd = noise(seed), F = FIELD[theme] || FIELD.grass;
@@ -694,6 +697,12 @@ export function renderField(cols, rows, seed = 1, S = 2, top = 0, side = 0, them
   for (let i = 0; i < 12; i++) { x.fillStyle = F[2]; x.beginPath(); x.arc(rnd() * W, rnd() * H, 12 + rnd() * 22, 0, 7); x.fill(); } // tylko ciemniejsze łaty: tło ma nie konkurować z jednostkami
   x.filter = 'none';
   if (theme === 'road') { x.fillStyle = '#9a7a55'; x.fillRect(0, top + H * 0.42, W, 34); x.fillStyle = '#b8936a'; x.fillRect(0, top + H * 0.42 + 12, W, 10); }
+  if (theme === 'water') { // pokłady dwóch łodzi z deskami, woda za burtą (górny pas i boki)
+    x.fillStyle = '#3e2731'; for (let yy = top + 4; yy < H; yy += 11) x.fillRect(0, yy, W, 1);
+    for (let i = 0; i < 40; i++) { x.fillRect(Math.floor(rnd() * W), top + Math.floor(rnd() * (H - top) / 11) * 11 + 4, 1, 11); }
+    x.fillStyle = '#28597a'; x.fillRect(0, 0, W, top + 3); x.fillRect(0, 0, side + 3, H); x.fillRect(W - side - 3, 0, side + 3, H);
+    x.fillStyle = '#4a3020'; x.fillRect(W / 2 - 1, top, 3, H); x.fillRect(0, top, W, 3); x.fillRect(side, top, 3, H); x.fillRect(W - side - 3, top, 3, H); // burty i styk pokładów
+  }
   if (theme === 'town') { x.fillStyle = '#7a8aa4'; for (let yy = 0; yy < H; yy += 9) for (let xx = (yy / 9 % 2) * 9; xx < W; xx += 18) x.fillRect(xx, yy, 8, 1); }
   const img = x.getImageData(0, 0, W * S, H * S), d = img.data;
   x.putImageData(img, 0, 0);

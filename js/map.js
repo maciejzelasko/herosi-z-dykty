@@ -144,6 +144,12 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     const k = lake[Math.floor(r() * lake.length)], x = k % MW, y = (k / MW) | 0;
     if (!G.objects.some(o => o.x === x && o.y === y)) G.objects.push({ id: G.nextId++, x, y, type: 'flotsam', amount: 400 + Math.floor(r() * 6) * 100, res: RES[Math.floor(r() * RES.length)].id });
   }
+  for (const lake of lakes) { // piraci: banda na wodzie (bitwa na pokładach) i paczka pod ich strażą
+    const k = lake[Math.floor(r() * lake.length)], x = k % MW, y = (k / MW) | 0;
+    if (G.objects.some(o => o.x === x && o.y === y)) continue;
+    const o = { id: G.nextId++, x, y, ...(r() < 0.5 ? { type: 'monster' } : { type: 'flotsam', amount: 1500 + Math.floor(r() * 6) * 100, res: RES[Math.floor(r() * RES.length)].id }) };
+    o.guard = guard(x, y, 0.9 + r() * 0.4); G.objects.push(o);
+  }
   G.fog = new Uint8Array(MW * MH); reveal(G);
   return G;
 }
@@ -420,7 +426,8 @@ async function fight(G, h, def) {
   }
   // teren pola bitwy: z okolicy miejsca starcia (las, piasek, droga, skały, miasto)
   const bx = def.obj.x, by = def.obj.y, cnt = t => { let n = 0; for (let y = by - 2; y <= by + 2; y++) for (let x = bx - 2; x <= bx + 2; x++) if (x >= 0 && y >= 0 && x < MW && y < MH && G.tiles[y * MW + x] === t) n++; return n; };
-  const terrain = def.kind === 'town' ? 'town' : cnt(3) >= 7 ? 'forest' : cnt(4) >= 6 ? 'rocky' : G.tiles[by * MW + bx] === 5 || cnt(5) >= 8 ? 'sand' : G.tiles[by * MW + bx] === 1 ? 'road' : 'grass';
+  const terrain = def.kind === 'town' ? 'town' : isWater(G, bx, by) ? 'water' : cnt(3) >= 7 ? 'forest' : cnt(4) >= 6 ? 'rocky' : G.tiles[by * MW + bx] === 5 || cnt(5) >= 8 ? 'sand' : G.tiles[by * MW + bx] === 1 ? 'road' : 'grass';
+  if (terrain === 'water') for (const s of [attSide, defSide]) if (s.hero) s.hero = { ...s.hero, machines: {} }; // na łodzi nie ma miejsca na machiny
   const res = await G.hooks.battle({ terrain, sides: [attSide, defSide], siege, seed: Math.floor(G.r() * 1e9), place: def.kind === 'town' ? def.obj.name : null });
   // strajk i fundusze działają też na mapie
   res.sides.forEach((s, i) => {
@@ -495,6 +502,7 @@ export async function interact(G, h, th) {
     return true;
   }
   if (o.type === 'flotsam') {
+    if (o.guard && !(await fight(G, h, th))) return false;
     p.gold += o.amount; p.res[o.res] = (p.res[o.res] || 0) + 3; G.objects.splice(G.objects.indexOf(o), 1);
     if (p.human) msg(G, `Wyłowiona paczka: ${o.amount} zł i 3 ${RESN[o.res].icon}. Nadawca nieznany, zwrot niemożliwy.`);
     h.x = o.x; h.y = o.y; return true;
@@ -672,7 +680,7 @@ function seaTarget(G, p, h, S, Dland, my) {
   const offer = (x, y, v, d) => { const sc = v / (d + 3); if (sc > (best?.sc || 0)) best = { x, y, v, sc }; };
   for (const o of G.objects) {
     const i = o.y * MW + o.x;
-    if (o.type === 'flotsam') { if (S.has(i)) offer(o.x, o.y, o.amount * 1.5, S.get(i).d); continue; }
+    if (isWater(G, o.x, o.y)) { if (S.has(i)) offer(o.x, o.y, o.type === 'flotsam' && !o.guard ? o.amount * 1.5 : objValue(G, p, h, o, my), S.get(i).d); continue; }
     const c = comp.get(i); if (c === undefined || Dland.has(i)) continue;
     const v = objValue(G, p, h, o, my); if (!v) continue;
     for (const k of shore) if (comp.get(k) === c) { const x = k % MW, y = (k / MW) | 0, gap = Math.max(Math.abs(x - o.x), Math.abs(y - o.y)); offer(x, y, v / (1 + 0.1 * gap), S.get(k).d + 1.5 * gap); }
