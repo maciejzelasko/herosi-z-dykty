@@ -8,7 +8,7 @@ Satyryczna przeglądarkowa strategia w duchu klasycznych *Heroes of Might and Ma
 docker compose up -d --build
 ```
 
-Gra działa pod http://localhost:8080. Bez Dockera wystarczy dowolny serwer statyczny w katalogu projektu, np. `python3 -m http.server`.
+Gra działa pod http://localhost:8081. Bez Dockera wystarczy dowolny serwer statyczny w katalogu projektu, np. `python3 -m http.server`.
 
 Test balansu frakcji (AI kontra AI):
 
