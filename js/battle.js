@@ -132,7 +132,7 @@ export function calcDmg(b, a, t, ranged, avg = false) {
     m *= t.u.rangedTaken;
     if (dist(a, t) > 6) m *= 0.5;
     if (behindWall(b, a, t)) m *= 0.5;
-  } else if (a.u.shots > 0 && !a.u.sp.noMelee) m *= 0.5;
+  } else { if (a.u.shots > 0 && !a.u.sp.noMelee) m *= 0.5; if (t.shield) m *= 1 - t.shield; }
   return Math.max(1, Math.floor(base * m));
 }
 
@@ -345,7 +345,7 @@ export function canCast(b, side, id) {
 export function spellPower(sd) { return Math.max(1, sd.hero?.power || 1); }
 function castSpell(b, side, id, targetId) {
   const sd = b.sides[side], sp = SPELLN[id], P = spellPower(sd), t = b.stacks.find(q => q.id === targetId && q.count > 0);
-  if (sp.target !== 'none' && (!t || (sp.target === 'enemy') !== (t.side !== side) || (sp.target === 'enemy' && t.u.sp.immune))) return;
+  if (sp.target !== 'none' && (!t || (sp.target !== 'any' && (sp.target === 'enemy') !== (t.side !== side)) || (t.side !== side && t.u.sp.immune))) return;
   sd.mana -= sp.cost; sd.castRound = b.round;
   b.ev.push({ t: 'spell', side, name: sp.name, text: `${sd.hero.name}: ${sp.name}` });
   const dmgTo = (e, d) => { const before = e.count; setHp(e, hpTotal(e) - d); b.ev.push({ t: 'splash', target: e.id, dmg: d, kills: before - e.count }); if (!e.count) b.ev.push({ t: 'death', id: e.id, text: fmt(pick(MSG.kill, b.rand), { u: e.u.name }) }); };
@@ -358,6 +358,14 @@ function castSpell(b, side, id, targetId) {
     case 'immunitet': t.defBuff = (t.defBuff || 0) + 4 + P; b.ev.push({ t: 'buff', id: t.id, label: `obrona +${4 + P}` }); break;
     case 'spin': t.u = { ...t.u, spd: t.u.spd + 3 }; b.ev.push({ t: 'buff', id: t.id, label: 'szybkość +3' }); break;
     case 'blogo': t.bless = true; b.ev.push({ t: 'buff', id: t.id, label: 'maks. obrażenia' }); break;
+    case 'tarcza': t.shield = Math.min(0.5, 0.3 + 0.03 * P); b.ev.push({ t: 'buff', id: t.id, label: `tarcza −${Math.round(t.shield * 100)}%` }); break;
+    case 'oslep': t.stun = Math.max(t.stun, P >= 5 ? 2 : 1); b.ev.push({ t: 'stunned', id: t.id, label: 'oślepiony' }); break;
+    case 'dezinfo': if (t.side !== side) { t.defBuff = 0; t.bless = false; t.shield = 0; } else { t.atkDown = 0; t.stun = 0; } b.ev.push({ t: 'buff', id: t.id, label: 'dementi' }); break;
+    case 'golebie': { // przywołanie: wolne pole przy własnej krawędzi; po bitwie znikają (orig = 0)
+      const col = side ? COLS - 2 : 1, spot = [...Array(ROWS).keys()].map(y => [col, y]).concat([...Array(ROWS).keys()].map(y => [side ? COLS - 1 : 0, y])).find(([x, y]) => !blocked(b, x, y, side));
+      if (spot) { const u = unitStats('golebie'), n = 8 + 4 * P, s2 = { id: b.nextId++, side, uid: 'golebie', u, count: n, start: n, orig: 0, hpTop: u.hp, x: spot[0], y: spot[1], retal: false, shots: 0, stun: 0, defending: false, waited: true }; b.stacks.push(s2); b.ev.push({ t: 'summon', id: s2.id, x: s2.x, y: s2.y, n }); }
+      break;
+    }
     case 'odnowa': { const max = t.start * t.u.hp, cur = hpTotal(t), h = Math.min(max - cur, 30 + 15 * P); if (h > 0) { setHp(t, cur + h); b.ev.push({ t: 'heal', id: t.id, amount: h }); } break; }
   }
 }
@@ -375,9 +383,13 @@ function aiSpell(b, side) {
     if (b.round <= 2) offer('kontrola', e.id, stackValue(e) * (e.shots ? 0.02 : 0.1));
   }
   offer('afera', null, en.reduce((v, q) => v + kill(q, 10 + 6 * P), 0));
+  offer('golebie', null, (8 + 4 * P) * unitStats('golebie').cost * 0.6);
+  for (const e of en) { if (!e.stun && b.round <= 4) offer('oslep', e.id, stackValue(e) * 0.18); if (e.defBuff || e.bless || e.shield) offer('dezinfo', e.id, stackValue(e) * 0.1); }
   for (const o of own) {
     const miss = o.start * o.u.hp - hpTotal(o);
     offer('odnowa', o.id, Math.min(miss, 30 + 15 * P) / o.u.hp * o.u.cost);
+    if ((o.atkDown || o.stun) && !o.shots) offer('dezinfo', o.id, stackValue(o) * 0.1);
+    if (b.round <= 3 && !o.shots && !o.shield) offer('tarcza', o.id, stackValue(o) * 0.09);
     if (b.round <= 3) { if (!o.defBuff) offer('immunitet', o.id, stackValue(o) * 0.1); if (!o.bless) offer('blogo', o.id, stackValue(o) * 0.12); offer('spin', o.id, o.shots ? 0 : stackValue(o) * 0.06); }
   }
   return best;
@@ -503,7 +515,7 @@ export function autoBattle(b) {
 export function survivors(b, side) {
   const m = new Map();
   for (const s of b.stacks) if (s.side === side && s.count > 0) m.set(s.uid, (m.get(s.uid) || 0) + Math.min(s.count, s.orig)); // posiłki z mobilizacji odchodzą po bitwie
-  return [...m].map(([uid, count]) => ({ uid, count }));
+  return [...m].filter(([, count]) => count > 0).map(([uid, count]) => ({ uid, count })); // przywołane oddziały znikają
 }
 export function lostValue(b, side) {
   return b.stacks.filter(s => s.side === side).reduce((v, s) => v + (s.orig - Math.min(s.count, s.orig)) * s.u.cost, 0);

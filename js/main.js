@@ -1,6 +1,7 @@
 // UI: mapa, bitwa, miasto, menu. Grafika na niskiej rozdzielczości + warstwa tekstu w pełnej rozdzielczości.
 import { SKILLS, SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, GRAAL, DIFF, artById, UPG, abilityText, SPELLS, SPELLN, ARTS, artText, MARKET, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText, buildingName, buildingDesc } from './data.js';
 import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js';
+import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
 import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal } from './map.js';
@@ -200,7 +201,7 @@ function bakeTerrain() {
 }
 function enterGame() {
   mini.width = MW; mini.height = MH; miniBase = null;
-  G.hooks = { battle: battleHook, msg: say, townVisit: t => townScreen(t), agency: (o, h) => agencyScreen(o, h), week: ev => { G.pendingWeek = ev; }, meet: (a, b) => meetScreen(a, b), puzzle: () => { G.pendingPuzzle = true; }, join: (o, h, cost) => joinOffer(o, h, cost) };
+  G.hooks = { battle: battleHook, msg: say, townVisit: t => townScreen(t), agency: (o, h) => agencyScreen(o, h), week: ev => { G.pendingWeek = ev; }, meet: (a, b) => meetScreen(a, b), info: (title, text) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">OK</button></div>`, () => { closeModal(); r(); })), puzzle: () => { G.pendingPuzzle = true; }, join: (o, h, cost) => joinOffer(o, h, cost) };
   screen = 'map'; layout(); // najpierw skala ekranu — od niej zależy rozdzielczość terenu
   bakeTerrain();
   screen = 'map'; layout();
@@ -475,7 +476,7 @@ function describe(th) {
   const o = th.obj, g = o.guard ? ` Strzeże: ${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name}.` : '';
   if (o.type === 'monster') return `${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name} (${specText(UNITS[o.guard.army[0].uid])}). Stuknij ponownie, aby zaatakować.`;
   const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
-  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
+  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
   return `${what}.${g} Stuknij ponownie, aby iść.`;
 }
 function centerSoft(h) {
@@ -485,7 +486,7 @@ function centerSoft(h) {
 function afterAction() {
   renderHud(); renderPanel(); dirty = true;
   if (G.over) return gameOver();
-  if (G.pendingWeek) { sfx('week'); const ev = G.pendingWeek; G.pendingWeek = null; modal(`<h2>${esc(ev.name)}</h2><p class="quote">${esc(ev.desc)}</p><p class="muted">W miastach pojawili się nowi rekruci.</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">Dalej</button></div>`, () => { closeModal(); afterAction(); }); return; }
+  if (G.pendingWeek) { sfx('week'); const ev = G.pendingWeek; G.pendingWeek = null; modal(`${ev.month ? `<h2>${esc(ev.month.name)}</h2><p class="quote">${esc(ev.month.desc)}</p>` : ''}<h2>${esc(ev.name)}</h2><p class="quote">${esc(ev.desc)}</p><p class="muted">W miastach pojawili się nowi rekruci.</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">Dalej</button></div>`, () => { closeModal(); afterAction(); }); return; }
   if (G.pendingPuzzle) { G.pendingPuzzle = false; return puzzleScreen(); }
   const lv = G.heroes.find(h => h.owner === 0 && h.points > 0);
   if (lv) levelUp(lv);
@@ -504,6 +505,17 @@ $('#bHero').onclick = () => { const hs = G.heroes.filter(h => h.owner === 0); if
 $('#bTown').onclick = () => { const t = G.towns.find(t => t.owner === 0); if (t) townScreen(t); };
 $('#bEnd').onclick = endDay;
 $('#bKing').onclick = kingdom;
+// sondaż poparcia (jak gildia złodziei w Heroes): porównanie graczy, miejsca w rankingach
+function ranking() {
+  const ps = G.players.filter(p => !p.neutral && p.alive), heroes = p => G.heroes.filter(h => h.owner === p.id);
+  const cols = [['Miasta', p => G.towns.filter(t => t.owner === p.id).length], ['Bohaterowie', p => heroes(p).length], ['Złoto', p => p.gold], ['Kopalnie', p => G.objects.filter(o => o.type === 'mine' && o.owner === p.id).length],
+    ['Siła armii', p => heroes(p).reduce((v, h) => v + armyValue(h.army), 0)], ['Najlepszy bohater', p => Math.max(0, ...heroes(p).map(h => h.level))], ['Artefakty', p => heroes(p).reduce((v, h) => v + (h.arts || []).length, 0)]];
+  const place = (f, p) => 1 + ps.filter(q => f(q) > f(p)).length;
+  modal(`<h2>📊 Sondaż Poparcia</h2><p class="muted">Ośrodek badania opinii „Prawie Rzetelny”. Miejsce w rankingu (1 = najlepiej). Dokładne liczby — tylko twoje.</p>
+    <table><tr><th>Kategoria</th>${ps.map(p => `<th style="color:${p.color}">${esc(p.human ? 'Ty' : FMAP[p.fid].short)}</th>`).join('')}</tr>
+    ${cols.map(([n, f]) => `<tr><td>${n}</td>${ps.map(p => `<td class="num">${place(f, p)}.${p.human ? ` <span class="muted">(${f(p)})</span>` : ''}</td>`).join('')}</tr>`).join('')}</table>
+    <div class="row"><span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, () => closeModal());
+}
 const sndIcon = () => { $('#bSnd').textContent = isMuted() ? '🔇' : '🔊'; $('#bMus').style.opacity = musicOn() ? 1 : 0.4; };
 $('#bMus').onclick = () => { toggleMusic(); sndIcon(); };
 $('#bSnd').onclick = () => { toggleMute(); sndIcon(); }; sndIcon();
@@ -517,11 +529,12 @@ function kingdom() {
     <p>Dzień ${G.day}, tydzień ${Math.ceil(G.day / 7)}${G.week ? ` — <i>${esc(G.week.name)}</i>` : ''}. Dochód dzienny: <b>${income(G, p)} zł</b> ${RESOURCES.map(r => ri[r.id] ? `+${ri[r.id]}${r.icon}` : '').join(' ')}</p>
     <h3>Miasta (${towns.length})</h3><div class="list">${towns.map(t => `<button class="li" data-a="t:${t.id}" style="text-align:left">${iconHTML(townSprite(FMAP[t.fid], p.color, 1), 48)}<span class="grow"><b>${esc(t.name)}</b> <span class="muted">${esc(FMAP[t.fid].name)} · budynków ${Object.keys(t.built).length}${t.builtToday ? ' · dziś już budowano' : ''}</span><div class="row" style="margin:2px 0">${armyHTML(t.garrison, 28)}</div></span></button>`).join('')}</div>
     <h3>Bohaterowie (${heroes.length})</h3><div class="list">${heroes.map(h => `<button class="li" data-a="h:${h.id}" style="text-align:left">${iconHTML(heroPortrait(FMAP[h.fid], h.lid || 0), 40)}<span class="grow"><b>${esc(h.name)}</b> <span class="muted">poz. ${h.level} · ruch ${Math.floor(h.mp)}/${h.mpMax} · mana ${h.mana || 0} · armia ~${armyValue(h.army)} zł</span><div class="row" style="margin:2px 0">${armyHTML(h.army, 28)}</div></span></button>`).join('')}</div>
-    <p><button data-a="puzzle">🗺 Mapa skarbu (${(p.obelisks || []).length}/6)</button></p>
+    <p><button data-a="rank">📊 Sondaż Poparcia</button> <button data-a="puzzle">🗺 Mapa skarbu (${(p.obelisks || []).length}/6)</button></p>
     <h3>Kopalnie</h3><p>${mines.map(({ m, n }) => `${n} × ${esc(m.name)} <span class="muted">(${mineText(m)})</span>`).join('<br>') || '<span class="muted">brak — przejmij jakąś</span>'}</p>
     <div class="row"><span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, a => {
     closeModal();
     if (a === 'puzzle') return puzzleScreen();
+    if (a === 'rank') return ranking();
     if (a.startsWith('t:')) townScreen(G.towns.find(t => t.id === +a.slice(2)));
     if (a.startsWith('h:')) { sel = G.heroes.find(h => h.id === +a.slice(2)); plan = null; centerOn(sel); renderHud(); renderPanel(); }
   });
@@ -668,7 +681,13 @@ function joinOffer(o, h, cost) {
 async function battleHook(cfg) {
   const b = createBattle(cfg), hs = cfg.sides.findIndex(s => s.human);
   if (hs < 0) autoBattle(b);
-  else await interactiveBattle(b, hs, cfg);
+  else {
+    const names = cfg.sides.map(s => s.hero?.name || (s.neutral ? 'Niezrzeszeni' : 'Garnizon')), en = cfg.sides[1 - hs];
+    const quick = await new Promise(r => modal(`<h2>Bitwa${cfg.place ? ' o ' + esc(cfg.place) : ''}</h2><p>${esc(names[hs])} kontra ${esc(names[1 - hs])}.</p><div class="row">${armyHTML(en.army, 40)}</div>
+      <p class="muted">Szybka bitwa: komputer rozegra ją za ciebie (z czarami i umiejętnością przywódcy) i pokaże wynik.</p>
+      <div class="row"><span class="sep"></span><button data-a="q">Szybka bitwa</button><button class="main" data-a="f">Walcz osobiście</button></div>`, a => { closeModal(); r(a === 'q'); }));
+    if (quick) { autoBattle(b); await battleResult(b, hs); } else await interactiveBattle(b, hs, cfg);
+  }
   return { winner: b.winner, survivors: [survivors(b, 0), survivors(b, 1)], lost: [lostValue(b, 0), lostValue(b, 1)], sides: b.sides.map(s => ({ goldGain: s.goldGain, strike: s.strike, mana: s.hero ? s.mana : undefined })), fled: b.fled };
 }
 function interactiveBattle(b, hs, cfg) {
@@ -735,7 +754,7 @@ function spellBook() {
   modal(`<h2>📖 Księga czarów</h2><p class="muted">${esc(sd.hero.name)} · mana ${sd.mana} · moc ${P} · jeden czar na rundę</p><div class="list">${sd.hero.spells.filter(id => !SPELLN[id].adv).map(id => { const sp = SPELLN[id]; return `<button class="li" data-a="${id}" style="text-align:left" ${canCast(b, BT.hs, id) ? '' : 'disabled'}><b>${esc(sp.name)}</b> <span class="tag">poz. ${sp.level}</span> <span class="muted">${sp.cost} many</span><span class="unitinfo">${esc(sp.desc)}</span></button>`; }).join('')}</div><div class="row"><span class="sep"></span><button data-a="x">Zamknij</button></div>`, a => {
     closeModal(); if (a === 'x' || !SPELLN[a]) return;
     if (SPELLN[a].target === 'none') return doAction({ type: 'spell', spell: a });
-    BT.targeting = a; say(`${SPELLN[a].name}: wskaż ${SPELLN[a].target === 'enemy' ? 'wrogi' : 'swój'} oddział (prawy przycisk anuluje).`); dirty = true;
+    BT.targeting = a; say(`${SPELLN[a].name}: wskaż ${SPELLN[a].target === 'enemy' ? 'wrogi' : SPELLN[a].target === 'any' ? 'dowolny' : 'swój'} oddział (prawy przycisk anuluje).`); dirty = true;
   });
 }
 function confirmFlee(kind) {
@@ -749,7 +768,7 @@ function battleTap(lx, ly) {
   const b = BT.b, s = b.active, tx = h.x, ty = h.y;
   if (BT.targeting) { // celowanie czarem
     const sp = SPELLN[BT.targeting], t = stackAt(b, tx, ty);
-    if (t && (sp.target === 'enemy') === (t.side !== s.side) && !(sp.target === 'enemy' && t.u.sp.immune)) { BT.targeting = null; return doAction({ type: 'spell', spell: sp.id, target: t.id }); }
+    if (t && (sp.target === 'any' || (sp.target === 'enemy') === (t.side !== s.side)) && !(t.side !== s.side && t.u.sp.immune)) { BT.targeting = null; return doAction({ type: 'spell', spell: sp.id, target: t.id }); }
     say(t?.u.sp.immune ? 'Ten oddział jest odporny na czary.' : 'Zły cel. Wskaż właściwy oddział.'); return;
   }
   const near = (x, y) => { const v = vis(x, y); return Math.hypot(v.x * T + 16 - lx, v.y * T + 16 - ly); };
@@ -810,6 +829,7 @@ async function play(ev) {
     else if (e.t === 'buff') { floatAt(e.id, e.label, PAL.cyan); burst(BT.pos[e.id], 6, ['cyan', 'white'], -0.6); }
     else if (e.t === 'spell') { sfx('spell'); say(e.text + '!'); BT.flash = { color: e.side === BT.hs ? 'yellow' : 'red', t0: performance.now(), text: '📖 ' + e.name }; await tween(800, () => {}); BT.flash = null; }
     else if (e.t === 'morale') { floatAt(e.id, e.label, e.label.startsWith('morale') ? PAL.yellow : PAL.purple); burst(BT.pos[e.id], 8, e.label.startsWith('morale') ? ['yellow', 'white'] : ['purple', 'dgray']); }
+    else if (e.t === 'summon') { BT.pos[e.id] = vis(e.x, e.y); floatAt(e.id, `+${e.n} gołębi`, PAL.cyan); burst(BT.pos[e.id], 14, ['white', 'lgray', 'cyan'], -0.8); }
     else if (e.t === 'reinf') { floatAt(e.id, `+${e.n} posiłki`, PAL.green); burst(BT.pos[e.id], 10, ['green', 'yellow'], -0.6); }
     else if (e.t === 'wallhit') { BT.flashWall = e.seg; { const v = vis(BT.b.walls.x, e.seg); float((v.x + 0.5) * T, (v.y + 0.3) * T, `-${e.dmg}`, PAL.lgray); } await sleep(150 * fast); BT.flashWall = null; }
     else if (e.t === 'ability') { sfx('spell'); say(e.text.endsWith('!') ? e.text : e.text + '!'); BT.flash = { color: e.side === BT.hs ? 'yellow' : 'red', t0: performance.now(), text: e.name }; for (const q of alive(BT.b)) burst(BT.pos[q.id], 6, [FMAP[BT.b.sides[e.side].fid].color === PAL.yellow ? 'amber' : 'white', 'yellow']); await tween(1100, () => {}); BT.flash = null; }
@@ -842,7 +862,7 @@ function drawBattle() {
       if (hit) at(hexMark('red', true, RES), e.x, e.y);
     }
   }
-  if (BT.targeting && s) { const sp = SPELLN[BT.targeting]; for (const q of alive(b)) if ((sp.target === 'enemy') === (q.side !== s.side) && !(sp.target === 'enemy' && q.u.sp.immune)) { const v = vis(q.x, q.y); blit(pc, hexMark('cyan', true, RES), v.x * T, v.y * T - 2); } }
+  if (BT.targeting && s) { const sp = SPELLN[BT.targeting]; for (const q of alive(b)) if ((sp.target === 'any' || (sp.target === 'enemy') === (q.side !== s.side)) && !(q.side !== s.side && q.u.sp.immune)) { const v = vis(q.x, q.y); blit(pc, hexMark('cyan', true, RES), v.x * T, v.y * T - 2); } }
   if (BT.hover && !BT.anim) { const v = vis(BT.hover.x, BT.hover.y); blit(pc, hexMark('white', false, RES), v.x * T, v.y * T - 2); }
   for (const k of b.obst) { const [x, y] = k.split(',').map(Number), v = vis(x, y); blit(pc, obstacleSprite(({ forest: [4, 4, 0], sand: [0, 2, 0], road: [1, 3, 2], rocky: [0, 0, 4], town: [1, 3, 2] }[BT.terrain] || [0, 1, 2, 3, 4])[(x * 7 + y * 3) % ({ forest: 3, sand: 3, road: 3, rocky: 3, town: 3 }[BT.terrain] || 5)], RES), v.x * T - 1, v.y * T - 1); }
   if (b.walls) for (const w of b.walls.segs) {

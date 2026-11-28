@@ -499,6 +499,10 @@ export const SPELLS = [
   { id: 'blogo', level: 2, cost: 7, target: 'ally', name: 'Błogosławieństwo Prezesa', desc: 'Twój oddział zawsze zadaje maksymalne obrażenia.' },
   { id: 'hejt', level: 3, cost: 12, target: 'enemy', name: 'Fala Hejtu', desc: 'Rani cel i wszystkich wrogów obok: 20 + 12 × moc.' },
   { id: 'afera', level: 3, cost: 16, target: 'none', name: 'Afera Taśmowa', desc: 'Rani wszystkie wrogie oddziały: 10 + 6 × moc.' },
+  { id: 'dezinfo', level: 1, cost: 5, target: 'any', name: 'Dementi', desc: 'Zdejmuje efekty: z wroga premie (obrona, tarcza, błogosławieństwo), z twojego oddziału kary (osłabienie, ogłuszenie).' },
+  { id: 'tarcza', level: 2, cost: 8, target: 'ally', name: 'Tarcza Medialna', desc: 'Twój oddział: −30% obrażeń wręcz (+3% za moc, max 50%).' },
+  { id: 'oslep', level: 2, cost: 9, target: 'enemy', name: 'Oślepienie Fleszem', desc: 'Wrogi oddział traci następną turę (przy mocy 5+ dwie).' },
+  { id: 'golebie', level: 3, cost: 14, target: 'none', name: 'Stado Gołębi z Rynku', desc: 'Przywołuje gołębie (8 + 4 × moc) do walki po twojej stronie. Po bitwie odlatują.' },
   // czary przygody (na mapie): każdy Sztab uczy ich z poziomem budynku
   { id: 'wizja', level: 1, cost: 6, adv: true, name: 'Wizja Lokalna', desc: 'Odkrywa mapę w promieniu 12 pól wokół bohatera.' },
   { id: 'marsz', level: 2, cost: 8, adv: true, name: 'Kawa z Termosu', desc: '+6 punktów ruchu na dziś.' },
@@ -586,6 +590,9 @@ export const SITES = {
   dotacje: { name: 'Urząd Dotacji', desc: 'Co tydzień 800 zł i 3 🧱 dla pierwszego, kto przyjdzie.' },
   sondaz: { name: 'Ośrodek Sondaży', desc: '+800 doświadczenia (raz na bohatera).' },
   bank: { name: 'Skarbiec Partii', desc: 'Silnie strzeżony. W środku złoto, surowce, czasem artefakt.' },
+  metro: { name: 'Stacja Metra', desc: 'Przenosi do bliźniaczej stacji gdzie indziej na mapie. Bilet ulgowy.' },
+  quest: { name: 'Biuro Poselskie', desc: 'Poseł ma prośbę. Spełnij ją, a sowicie się odwdzięczy (z publicznych pieniędzy).' },
+  areszt: { name: 'Areszt Śledczy', desc: 'Siedzi tu polityk „w trakcie wyjaśnień”. Uwolnij go, a dołączy do ciebie.' },
   obelisk: { name: 'Słup z Mapą Skarbu', desc: 'Odsłania kawałek mapy, na której zakopano Złoty Kontrakt Rządowy.' },
 };
 

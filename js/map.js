@@ -100,6 +100,13 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
   for (let i = 0; i < Math.round(15 * K); i++) { const rs = RES[i % RES.length], o = place({ type: 'res', res: rs.id, amount: Math.round((3 + Math.floor(r() * 4)) * 100 / rs.value * 2) }); if (r() < 0.25) o.guard = guard(o.x, o.y, 0.5); }
   ARTS.slice().sort(() => r() - 0.5).slice(0, Math.min(ARTS.length, Math.round(10 * K))).forEach(a => { const o = place({ type: 'art', art: a.id }); if (r() < 0.7) o.guard = guard(o.x, o.y, 1); });
   for (let i = 0; i < 6; i++) place({ type: 'site', site: 'obelisk', seen: [] });
+  for (let i = 0; i < Math.max(1, Math.round(2 * K)); i++) { const a = place({ type: 'site', site: 'metro', seen: [] }), b = place({ type: 'site', site: 'metro', seen: [] }); a.pair = b.id; b.pair = a.id; a.line = b.line = 'M' + (i + 1); }
+  for (let i = 0; i < Math.round(4 * K); i++) { // biura poselskie: zadania
+    const k = Math.floor(r() * 4), rs = RES[Math.floor(r() * RES.length)];
+    const quest = [{ kind: 'res', res: rs.id, n: Math.round((8 + Math.floor(r() * 8)) * 100 / rs.value * 2) }, { kind: 'gold', n: 3000 + Math.floor(r() * 5) * 500 }, { kind: 'level', n: 4 + Math.floor(r() * 4) }, { kind: 'army', n: 8000 + Math.floor(r() * 8) * 2000 }][k];
+    place({ type: 'site', site: 'quest', seen: [], quest, reward: { gold: [4000, 0, 3000, 6000][k], art: k === 1 || k === 2, xp: 1500 } });
+  }
+  for (let i = 0; i < Math.round(2 * K); i++) place({ type: 'site', site: 'areszt', seen: [], prisoner: { fid: FACTIONS[Math.floor(r() * FACTIONS.length)].id, lid: Math.floor(r() * 6) } });
   { const [gx, gy] = free.pop(); G.grail = { x: gx, y: gy, found: false }; } // zakopany skarb (pole bez obiektu)
   for (const [site, n] of [['silownia', 2], ['kurs', 2], ['rowery', 3], ['dotacje', 2], ['sondaz', 2]]) for (let i = 0; i < n; i++) place({ type: 'site', site, seen: [] });
   for (let i = 0; i < Math.round(10 * K); i++) { const o = place({ type: 'chest', amount: 1000 + Math.floor(r() * 6) * 200 }); o.guard = guard(o.x, o.y, 1.1); }
@@ -139,9 +146,9 @@ function flood(G, sx, sy) {
   return seen;
 }
 
-export function spawnHero(G, p, town, army = [], lid = 0) {
-  const f = FMAP[p.fid];
-  const h = { id: G.nextId++, owner: p.id, fid: p.fid, lid, name: f.leaders[lid].name, x: town.x, y: town.y, army, att: 1, def: 1, level: 1, xp: 0, skills: { [SKILLS[(lid * 5 + p.fid.length * 3) % SKILLS.length].id]: 1 }, machines: {}, spells: [], mana: 20, maxMana: 20, power: 1, luck: 0, morale: 0, spd: 0, arts: [] };
+export function spawnHero(G, p, town, army = [], lid = 0, fid = p.fid) {
+  const f = FMAP[fid];
+  const h = { id: G.nextId++, owner: p.id, fid, lid, name: f.leaders[lid].name, x: town.x, y: town.y, army, att: 1, def: 1, level: 1, xp: 0, skills: { [SKILLS[(lid * 5 + fid.length * 3) % SKILLS.length].id]: 1 }, machines: {}, spells: [], mana: 20, maxMana: 20, power: 1, luck: 0, morale: 0, spd: 0, arts: [] };
   h.mpMax = 18 + (f.mods.spd ? 3 : 0); h.mp = h.mpMax;
   G.heroes.push(h);
   mergeGarrison(town, h); learnSpells(G, h, town); reveal(G);
@@ -241,9 +248,15 @@ export function newDay(G) {
       if (ev.id === 'paski') p.res.lajki += 4;
       if (ev.id === 'beton') p.res.beton += 8;
     }
+    for (const o of G.objects) if (o.type === 'monster') o.guard.army[0].count = Math.ceil(o.guard.army[0].count * 1.1); // bandy rosną co tydzień
+    if (G.day > 1 && (G.day - 1) % 28 === 0) { // nowy miesiąc
+      const M = [{ id: 'zaraza', name: 'Miesiąc Grypy Sezonowej', desc: 'Pół kraju na L4: rekruci w miastach o połowę mniej liczni.' }, { id: 'golebie', name: 'Miesiąc Gołębi', desc: 'Na mapie pojawiają się nowe stada gołębi.' }, { id: 'wyz', name: 'Miesiąc Wyżu Demograficznego', desc: 'Przyrost jednostek w miastach +50%.' }, { id: 'spokoj', name: 'Spokojny Miesiąc', desc: 'Nic się nie dzieje. Podejrzane.' }][Math.floor(G.r() * 4)];
+      ev = { ...ev, month: M }; G.month = M;
+      if (M.id === 'golebie') for (let i = 0; i < Math.round(6 * MW * MH / 1008); i++) { const x = 1 + Math.floor(G.r() * (MW - 2)), y = 1 + Math.floor(G.r() * (MH - 2)); if (passable(G, x, y) && !thingAt(G, x, y) && !G.towns.some(t => Math.abs(t.x - x) + Math.abs(t.y - y) < 4)) G.objects.push({ id: G.nextId++, x, y, type: 'monster', guard: { fid: 'neutral', army: [{ uid: 'golebie', count: 20 + G.day }] } }); }
+    }
     if (ev.id === 'debata') for (const o of G.objects) if (o.type === 'monster') o.guard.army[0].count = Math.round(o.guard.army[0].count * 1.25);
     for (const o of G.objects) if (o.type === 'site' && o.site === 'dotacje') o.taken = false;
-    for (const t of G.towns) for (const u of FMAP[t.fid].units) if (t.built['d' + u.tier]) t.pool[u.id] = (t.pool[u.id] || 0) + Math.round(weeklyGrowth(t, u) * (ev.id === 'kielbasa' && u.tier === 1 ? 1.5 : 1) * (ev.uid === u.id ? 2 : 1));
+    for (const t of G.towns) for (const u of FMAP[t.fid].units) if (t.built['d' + u.tier]) t.pool[u.id] = (t.pool[u.id] || 0) + Math.round(weeklyGrowth(t, u) * (ev.id === 'kielbasa' && u.tier === 1 ? 1.5 : 1) * (ev.uid === u.id ? 2 : 1) * (ev.month?.id === 'zaraza' ? 0.5 : ev.month?.id === 'wyz' ? 1.5 : 1));
     for (const o of G.objects) if (o.type === 'agency') o.stock += UNITS[o.uid].growth;
     msg(G, `${ev.name}! ${ev.desc} W miastach nowi rekruci.`);
     G.hooks.week?.(ev);
@@ -294,6 +307,7 @@ export function upgradeStack(G, t, army, i, max = Infinity) {
 }
 
 // czary przygody; zwraca komunikat lub null, gdy się nie da
+export const questText = q => q.kind === 'res' ? `przynieś ${q.n} ${RESN[q.res].icon} (${RESN[q.res].name.toLowerCase()})` : q.kind === 'gold' ? `wpłać ${q.n} zł „na fundację”` : q.kind === 'level' ? `przyślij bohatera z poziomem co najmniej ${q.n}` : `pokaż armię wartą co najmniej ${q.n} zł`;
 export function castAdv(G, h, id) {
   const sp = SPELLS.find(q => q.id === id); if (!sp?.adv || !h.spells.includes(id) || h.mana < sp.cost) return null;
   if (id === 'portal') {
@@ -481,6 +495,31 @@ export async function interact(G, h, th) {
     if (o.site === 'kurs' && once(h.id)) { h.def++; got = '+1 obrona'; }
     if (o.site === 'sondaz' && once(h.id)) { gainXp(G, h, 800); got = '+800 doświadczenia'; }
     if (o.site === 'rowery' && once(h.id + ':' + G.day)) { h.mp += 6; got = '+6 ruchu'; }
+    if (o.site === 'metro') {
+      const o2 = G.objects.find(q => q.id === o.pair), spot = o2 && D8.map(([dx, dy]) => [o2.x + dx, o2.y + dy]).find(([x, y]) => passable(G, x, y) && !thingAt(G, x, y));
+      if (spot) { h.x = spot[0]; h.y = spot[1]; reveal(G); if (p.human) msg(G, `Linia ${o.line}: następna stacja — gdzieś indziej. Proszę uważać przy wysiadaniu.`); return false; }
+    }
+    if (o.site === 'quest') {
+      const q = o.quest, txt = questText(q);
+      if (o.done) { if (p.human) await G.hooks.info?.(S.name, 'Poseł już podziękował. Teraz zajmuje się „sprawami okręgu”.'); return false; }
+      const ok = q.kind === 'res' ? (p.res[q.res] || 0) >= q.n : q.kind === 'gold' ? p.gold >= q.n : q.kind === 'level' ? h.level >= q.n : armyValue(h.army) >= q.n;
+      if (!ok) { if (p.human) await G.hooks.info?.(S.name, `Poseł prosi: ${txt}. Wróć, gdy spełnisz prośbę.`); return false; }
+      if (q.kind === 'res') p.res[q.res] -= q.n; if (q.kind === 'gold') p.gold -= q.n;
+      o.done = true; p.gold += o.reward.gold; gainXp(G, h, o.reward.xp);
+      let art = null; if (o.reward.art) { art = ARTS.find(a => !G.heroes.some(x => (x.arts || []).includes(a.id)) && !G.objects.some(z => z.type === 'art' && z.art === a.id)); if (art) { for (const k of ['att', 'def', 'luck', 'morale', 'power', 'spd']) if (art[k]) h[k] = (h[k] || 0) + art[k]; if (art.mp) h.mpMax += art.mp; if (art.mana) { h.maxMana += art.mana; h.mana += art.mana; } (h.arts ||= []).push(art.id); } }
+      if (p.human) await G.hooks.info?.(S.name, `Prośba spełniona (${txt}). Nagroda: ${[o.reward.gold ? o.reward.gold + ' zł' : '', o.reward.xp + ' doświadczenia', art ? art.name : ''].filter(Boolean).join(', ')}. Poseł zapewnia, że to nie łapówka, tylko „dieta”.`);
+      return false;
+    }
+    if (o.site === 'areszt' && !o.freed) {
+      const mine = G.heroes.filter(x => x.owner === p.id).length, spot = D8.map(([dx, dy]) => [o.x + dx, o.y + dy]).find(([x, y]) => passable(G, x, y) && !thingAt(G, x, y));
+      if (mine < 4 && spot) {
+        o.freed = true; const pr = o.prisoner, nh = spawnHero(G, p, { x: spot[0], y: spot[1], garrison: [], built: {} }, [{ uid: FMAP[pr.fid].units[0].id, count: 12 }], pr.lid, pr.fid);
+        gainXp(G, nh, 6000);
+        if (p.human) await G.hooks.info?.(S.name, `${nh.name} wychodzi z aresztu („wszystko zostało wyjaśnione”) i dołącza do ciebie na poziomie ${nh.level}.`);
+        return false;
+      }
+      if (p.human) msg(G, 'Areszt: nie masz już miejsca na kolejnego bohatera.'); return false;
+    }
     if (o.site === 'obelisk' && !(p.obelisks ||= []).includes(o.id)) { p.obelisks.push(o.id); got = `mapa skarbu odsłonięta w ${p.obelisks.length}/6`; if (p.human) G.hooks.puzzle?.(); }
     if (o.site === 'dotacje' && !o.taken) { o.taken = true; p.gold += 800; p.res.beton += 3; got = '+800 zł i 3 🧱'; }
     if (p.human) msg(G, got ? `${S.name}: ${got}.` : `${S.name}: ${pick(['Zamknięte, wróć w przyszłym tygodniu.', 'Już tu byłeś. Pani w okienku pamięta.', 'Brak wolnych terminów.'], G.r)}`);
@@ -557,6 +596,8 @@ export async function aiTurn(G, p, onStep) {
           : o.type === 'res' ? o.amount * RESN[o.res].value
           : o.type === 'art' ? 2500
           : o.type === 'bank' ? o.gold * 1.5
+          : o.type === 'site' && o.site === 'areszt' ? (o.freed || G.heroes.filter(x => x.owner === p.id).length >= 3 ? 0 : 4000)
+          : o.type === 'site' && o.site === 'quest' ? (o.done || !(o.quest.kind === 'level' ? h.level >= o.quest.n : o.quest.kind === 'army' ? my >= o.quest.n : o.quest.kind === 'gold' ? p.gold >= o.quest.n + 3000 : (p.res[o.quest.res] || 0) >= o.quest.n) ? 0 : o.reward.gold + 2000)
           : o.type === 'site' ? ({ silownia: 1500, kurs: 1500, sondaz: 1200, rowery: 0, dotacje: o.taken ? 0 : 1600 }[o.site] * (o.seen.includes(h.id) && o.site !== 'dotacje' ? 0 : 1))
           : o.type === 'monster' ? armyValue(o.guard.army) * 0.4
           : o.type === 'agency' ? Math.min(p.gold, o.stock * unitCost(UNITS[o.uid])) * 0.5 + (o.owner === p.id ? 0 : 1500)
