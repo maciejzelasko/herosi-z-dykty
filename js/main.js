@@ -957,7 +957,7 @@ async function battleHook(cfg) {
 function interactiveBattle(b, hs, cfg) {
   return new Promise(async resolve => {
     const prev = screen;
-    BT = { b, hs, auto: false, pos: {}, anim: null, wait: null, flash: null, hover: null, bg: null, seed: cfg.seed, terrain: cfg.terrain || 'grass', hits: {}, parts: [] };
+    BT = { b, hs, auto: false, pos: {}, anim: null, wait: null, flash: null, hover: null, bg: null, seed: cfg.seed, terrain: cfg.terrain || 'grass', hits: {}, parts: [], pose: {}, dying: null, hitDir: {} };
     b.stacks.forEach(s => BT.pos[s.id] = svis(s));
     screen = 'battle'; layout(); renderHud();
     const names = cfg.sides.map(s => s.hero?.name || (s.neutral ? 'Niezrzeszeni' : 'Garnizon'));
@@ -1087,23 +1087,40 @@ function tween(ms, fn) {
   });
 }
 const stackById = id => BT.b.stacks.find(s => s.id === id);
+// poza oddziału na czas animacji: face (odbicie), rot (przechył wokół stóp), sy (ugięcie), alpha
+const pose = id => (BT.pose[id] ||= {});
+const faceTo = (id, tx) => { const p = BT.pos[id], P = pose(id); if (Math.abs(tx - p.x) > 0.05) P.face = tx < p.x; return (P.face ?? stById(id).side === 1) ? -1 : 1; }; // -1: patrzy w lewo
 async function play(ev) {
   const fast = BT.auto ? 0.4 : 1;
+  BT.pose = {}; BT.dying = new Set(ev.filter(e => e.t === 'death').map(e => e.id)); // zabici stoją, dopóki nie przyjdzie ich kolej
   for (const e of ev) {
     if (e.t === 'move' && e.fly) {
-      const p = BT.pos[e.id], st = stById(e.id), f0 = svis(st, e.from.x, e.from.y), to = svis(st, e.path.at(-1).x, e.path.at(-1).y); await tween(260 * fast, k => { p.x = f0.x + (to.x - f0.x) * k; p.y = f0.y + (to.y - f0.y) * k - Math.sin(k * Math.PI) * 0.6; });
+      const p = BT.pos[e.id], st = stById(e.id), f0 = svis(st, e.from.x, e.from.y), to = svis(st, e.path.at(-1).x, e.path.at(-1).y), P = pose(e.id), d = faceTo(e.id, to.x);
+      await tween(300 * fast, k => { p.x = f0.x + (to.x - f0.x) * k; p.y = f0.y + (to.y - f0.y) * k - Math.sin(k * Math.PI) * 0.6; P.rot = d * 0.18 * Math.sin(k * Math.PI); P.sy = 1 + 0.06 * Math.sin(k * Math.PI * 6); });
+      P.rot = 0; P.sy = 1;
     } else if (e.t === 'move') {
-      const p = BT.pos[e.id], st = stById(e.id), pts = [e.from, ...e.path].map(q => svis(st, q.x, q.y));
-      for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], c = pts[i]; await tween(70 * fast, k => { p.x = a.x + (c.x - a.x) * k; p.y = a.y + (c.y - a.y) * k; }); }
+      const p = BT.pos[e.id], st = stById(e.id), pts = [e.from, ...e.path].map(q => svis(st, q.x, q.y)), P = pose(e.id);
+      for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], c = pts[i], w = i % 2 ? 1 : -1; faceTo(e.id, c.x); await tween(95 * fast, k => { const h = Math.sin(k * Math.PI); p.x = a.x + (c.x - a.x) * k; p.y = a.y + (c.y - a.y) * k - h * 0.07; P.rot = w * 0.09 * h; P.sy = 1 - 0.05 * (1 - h); }); } // kołysanie tekturowej figury
+      P.rot = 0; P.sy = 1;
     } else if (e.t === 'push') {
       const p = BT.pos[e.id], st = stById(e.id), f0 = svis(st, e.from.x, e.from.y), to = svis(st, e.to.x, e.to.y); await tween(250 * fast, k => { p.x = f0.x + (to.x - f0.x) * k; });
       floatAt(e.id, `-${e.dmg}`, PAL.orange);
     } else if (e.t === 'attack' || e.t === 'retal' || e.t === 'shoot') {
       sfx(e.t === 'shoot' ? 'shoot' : 'hit');
-      const a = BT.pos[e.id], tp = BT.pos[e.target];
+      const a = BT.pos[e.id], tp = BT.pos[e.target], P = pose(e.id), d = faceTo(e.id, tp.x);
       const uid = BT.b.stacks.find(q => q.id === e.id).uid;
-      if (e.t === 'shoot') { await tween(240 * fast, k => { BT.shot = { uid, x: a.x + (tp.x - a.x) * k, y: a.y + (tp.y - a.y) * k - Math.sin(k * Math.PI) * 0.5, k }; }); BT.shot = null; }
-      else { const ox = a.x, oy = a.y; await tween(110 * fast, k => { const q = Math.sin(k * Math.PI) * 0.3; a.x = ox + (tp.x - ox) * q; a.y = oy + (tp.y - oy) * q; }); a.x = ox; a.y = oy; }
+      BT.hitDir[e.target] = d;
+      if (e.t === 'shoot') {
+        await tween(110 * fast, k => { P.rot = -d * 0.12 * k; P.sy = 1 - 0.04 * k; }); // napięcie przed strzałem
+        P.rot = d * 0.05; P.sy = 1.03;
+        await tween(240 * fast, k => { BT.shot = { uid, x: a.x + (tp.x - a.x) * k, y: a.y + (tp.y - a.y) * k - Math.sin(k * Math.PI) * 0.5, k }; if (k > 0.3) { P.rot = 0; P.sy = 1; } }); BT.shot = null;
+      } else {
+        const ox = a.x, oy = a.y, dx = tp.x - ox, dy = tp.y - oy;
+        await tween(120 * fast, k => { a.x = ox - dx * 0.1 * k; a.y = oy - dy * 0.1 * k; P.rot = -d * 0.16 * k; P.sy = 1 - 0.05 * k; }); // zamach
+        await tween(90 * fast, k => { const q = -0.1 + 0.45 * k; a.x = ox + dx * q; a.y = oy + dy * q; P.rot = d * (-0.16 + 0.38 * k); P.sy = 1 + 0.06 * k; }); // cios
+        await tween(140 * fast, k => { const q = 0.35 * (1 - k); a.x = ox + dx * q; a.y = oy + dy * q; P.rot = d * 0.22 * (1 - k); P.sy = 1 + 0.06 * (1 - k); });
+        a.x = ox; a.y = oy; P.rot = 0; P.sy = 1;
+      }
       floatAt(e.target, e.dmg ? `-${e.dmg}${e.kills ? ` (✝${e.kills})` : ''}` : 'pudło', e.luck > 1 ? PAL.yellow : e.luck < 1 ? PAL.gray : PAL.white);
       if (e.dmg) { BT.hits[e.target] = performance.now(); burst(tp, 8, e.luck > 1 ? ['yellow', 'white'] : ['lgray', 'tan', 'white']); }
       await sleep(120 * fast);
@@ -1118,10 +1135,16 @@ async function play(ev) {
     else if (e.t === 'reinf') { floatAt(e.id, `+${e.n} posiłki`, PAL.green); burst(BT.pos[e.id], 10, ['green', 'yellow'], -0.6); }
     else if (e.t === 'wallhit') { BT.flashWall = e.seg; { const v = vis(BT.b.walls.x, e.seg); float((v.x + 0.5) * T, (v.y + 0.3) * T, `-${e.dmg}`, PAL.lgray); } await sleep(150 * fast); BT.flashWall = null; }
     else if (e.t === 'ability') { sfx('spell'); say(e.text.endsWith('!') ? e.text : e.text + '!'); BT.flash = { color: e.side === BT.hs ? 'yellow' : 'red', t0: performance.now(), text: e.name }; for (const q of alive(BT.b)) burst(BT.pos[q.id], 6, [FMAP[BT.b.sides[e.side].fid].color === PAL.yellow ? 'amber' : 'white', 'yellow']); await tween(1100, () => {}); BT.flash = null; }
-    else if (e.t === 'death') { sfx('death'); say(e.text); burst(BT.pos[e.id], 18, ['dgray', 'gray', 'lgray'], -0.3); }
+    else if (e.t === 'death') {
+      sfx('death'); say(e.text); burst(BT.pos[e.id], 18, ['dgray', 'gray', 'lgray'], -0.3);
+      const P = pose(e.id), d = BT.hitDir[e.id] || (stById(e.id).side === 1 ? 1 : -1); // pada w stronę ciosu
+      await tween(380 * fast, k => { P.rot = d * 1.45 * k * k; P.alpha = 1 - 0.85 * k; });
+      BT.dying.delete(e.id);
+    }
     else if (e.t === 'msg') say(e.text);
     else if (e.t === 'round') renderHud();
   }
+  BT.pose = {}; BT.dying = null; BT.hitDir = {};
   b_sync();
 }
 // cząsteczki (piksele palety)
@@ -1161,19 +1184,26 @@ function drawBattle() {
     blit(pc, wallSprite(b.walls.style, st, RES), v.x * T - 1, v.y * T - 1);
     if (BT.flashWall === w.y) blit(pc, hexMark('white', true, RES), v.x * T, v.y * T - 2);
   }
-  for (const st of b.stacks) if (st.count === 0) { const v = vis(st.x, st.y); unitAt(corpseSprite(st.u, st.side === 1, US), v.x * T, v.y * T); } // polegli
-  const order = alive(b).sort((p, q) => BT.pos[p.id].y - BT.pos[q.id].y);
+  for (const st of b.stacks) if (st.count === 0 && !BT.dying?.has(st.id)) { const v = vis(st.x, st.y); unitAt(corpseSprite(st.u, st.side === 1, US), v.x * T, v.y * T); } // polegli
+  const order = b.stacks.filter(q => q.count > 0 || BT.dying?.has(q.id)).sort((p, q) => BT.pos[p.id].y - BT.pos[q.id].y);
   const now = performance.now(), bob = Math.round(Math.sin(now / 180) * RES) / RES;
   for (const st of order) {
-    const p = BT.pos[st.id], x = Math.round(p.x * T * RES) / RES, y = Math.round(p.y * T * RES) / RES, fl = st.side === 1;
+    const p = BT.pos[st.id], x = Math.round(p.x * T * RES) / RES, y = Math.round(p.y * T * RES) / RES, fl = st.side === 1, P = BT.pose[st.id] || {};
     // podstawka w kolorze strony: od razu widać, kto jest czyj
-    blit(pc, shadowSprite(RES), x + 3, y + 24);
-    pc.beginPath(); pc.ellipse(x + 16, y + 27.5, st.u.sp.big ? 26 : 14, 4.5, 0, 0, 7);
-    pc.fillStyle = fl ? '#a2263355' : '#124e8955'; pc.fill();
-    pc.lineWidth = st === s ? 2 : 1.5; pc.strokeStyle = st === s ? PAL.yellow : fl ? PAL.red : PAL.cyan; pc.stroke();
-    const shake = now - (BT.hits[st.id] || 0) < 160 ? 2 : 0;
-    const img = shake ? hitSprite(st.u, fl, US) : unitSprite(st.u, fl, US), jx = (shake && (now >> 5) % 2 ? 1 : -1) * shake / 2;
-    unitAt(img, x + jx, y + (st === s ? bob : 0)); // pojazdy (2 pola) w tej skali mają już szerokość dwóch heksów
+    if (st.count) {
+      blit(pc, shadowSprite(RES), x + 3, y + 24);
+      pc.beginPath(); pc.ellipse(x + 16, y + 27.5, st.u.sp.big ? 26 : 14, 4.5, 0, 0, 7);
+      pc.fillStyle = fl ? '#a2263355' : '#124e8955'; pc.fill();
+      pc.lineWidth = st === s ? 2 : 1.5; pc.strokeStyle = st === s ? PAL.yellow : fl ? PAL.red : PAL.cyan; pc.stroke();
+    }
+    const shake = now - (BT.hits[st.id] || 0) < 160 ? 2 : 0, face = P.face ?? fl;
+    const img = shake ? hitSprite(st.u, face, US) : unitSprite(st.u, face, US), jx = (shake && (now >> 5) % 2 ? 1 : -1) * shake / 2;
+    // oddech w spoczynku: ugięcie o jeden piksel sprite'a, każdy oddział we własnym rytmie; trafiony kuli się i odchyla
+    const sy = (P.sy ?? 1) * (1 + Math.round(Math.sin(now / 520 + st.id * 1.7)) / 40) * (shake ? 0.92 : 1), rot = (P.rot || 0) + (shake ? (BT.hitDir[st.id] || 0) * 0.08 : 0);
+    pc.save(); if (P.alpha != null) pc.globalAlpha = P.alpha;
+    const ax = x + 16, ay = y + 27.5; pc.translate(ax, ay); pc.rotate(rot); pc.scale(2 - sy, sy); pc.translate(-ax, -ay);
+    unitAt(img, x + jx, y + (st === s && !BT.anim ? bob : 0)); // pojazdy (2 pola) w tej skali mają już szerokość dwóch heksów
+    pc.restore();
   }
   if (s || Object.keys(BT.hits).length) dirty = true;
   if (BT.shot) { const sp = projectileSprite(BT.shot.uid, RES), w = sp.width / sp.S, h = sp.height / sp.S; blit(pc, sp, BT.shot.x * T + 16 - w * 0.75, BT.shot.y * T + 8 - h * 0.75, 1.5); if (Math.random() < 0.6) BT.parts.push({ x: BT.shot.x * T + 16, y: BT.shot.y * T + 8, vx: 0, vy: 0, c: PAL.lgray, t: 12 }); }
@@ -1188,6 +1218,7 @@ function drawBattle() {
   beginFx();
   const ns = Math.max(10, minPx(14));
   for (const st of order) {
+    if (!st.count) continue;
     const p = BT.pos[st.id], x = p.x * T, y = p.y * T, frac = ((st.count - 1) * st.u.hp + st.hpTop) / (st.start * st.u.hp);
     fc.fillStyle = '#181425'; fc.fillRect(x + 2, y + T - 3.5, T - 4, 3.5);
     fc.fillStyle = frac > 0.5 ? PAL.green : frac > 0.25 ? PAL.amber : PAL.red; fc.fillRect(x + 2.5, y + T - 3, (T - 5) * Math.min(1, frac), 2.5);
