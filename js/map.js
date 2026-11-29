@@ -228,8 +228,8 @@ const canStep = (G, sea, x, y) => x >= 0 && y >= 0 && x < MW && y < MH && (sea
   : passable(G, x, y) || (isWater(G, x, y) && shoreTarget(G, x, y)));
 // z lądu na wodę: wsiadanie do łodzi albo abordaż (piraci, bohater w łodzi) bez schodzenia z brzegu
 const shoreTarget = (G, x, y) => { const t = thingAt(G, x, y); return t && (t.kind === 'hero' || t.obj.type === 'boat' || t.obj.type === 'monster'); };
-// z wody na ląd: desant na bandę albo bohatera stojącego przy brzegu
-const boardTarget = (G, x, y) => { const t = thingAt(G, x, y); return t.kind === 'hero' || t.obj?.type === 'monster'; };
+// z wody na ląd: desant na bandę, bohatera stojącego przy brzegu albo miasto z bramą nad wodą
+const boardTarget = (G, x, y) => { const t = thingAt(G, x, y); return t.kind === 'hero' || t.kind === 'town' || t.obj?.type === 'monster'; };
 export function leaveBoat(G, h) { if (h.boat) { G.objects.push({ id: G.nextId++, x: h.x, y: h.y, type: 'boat' }); h.boat = false; } }
 // Dijkstra (kolejka kubełkowa co pół punktu ruchu); obiekty zatrzymują ruch (można na nie wejść, nie przez nie)
 export function distMap(G, h) {
@@ -500,6 +500,7 @@ export async function interact(G, h, th) {
   }
   if (th.kind === 'town') {
     const t = th.obj;
+    if (h.boat) { leaveBoat(G, h); h.mp = 0; } // desant na miasto: łódź zostaje przy nabrzeżu, koniec ruchu
     if (t.owner === h.owner) { h.x = t.x; h.y = t.y; if (!p.human) mergeGarrison(t, h); const nw = learnSpells(G, h, t); if (p.human && nw.length) msg(G, `${h.name} uczy się w sztabie: ${nw.map(id => SPELLS.find(q => q.id === id).name).join(', ')}.`); if (p.human) await G.hooks.townVisit?.(t); return true; }
     if (!(await fight(G, h, th))) { checkElim(G); return false; }
     const prev = G.players[t.owner];
