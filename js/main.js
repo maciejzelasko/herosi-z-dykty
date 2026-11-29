@@ -1223,7 +1223,7 @@ function drawBattle() {
   }
   if (BT.targeting && s) { const sp = SPELLN[BT.targeting]; for (const q of alive(b)) if ((sp.target === 'any' || (sp.target === 'enemy') === (q.side !== s.side)) && !(q.side !== s.side && q.u.sp.immune)) { const v = vis(q.x, q.y); blit(pc, hexMark('cyan', true, RES), v.x * T, v.y * T - 2); } }
   if (BT.hover && !BT.anim) { const v = vis(BT.hover.x, BT.hover.y); blit(pc, hexMark('white', false, RES), v.x * T, v.y * T - 2); }
-  for (const k of b.obst) { const [x, y] = k.split(',').map(Number), v = vis(x, y); blit(pc, obstacleSprite(({ forest: [4, 4, 0], sand: [0, 2, 0], road: [1, 3, 2], rocky: [0, 0, 4], town: [1, 3, 2], water: [5, 6, 5] }[BT.terrain] || [0, 1, 2, 3, 4])[(x * 7 + y * 3) % ({ forest: 3, sand: 3, road: 3, rocky: 3, town: 3 }[BT.terrain] || 5)], RES), v.x * T - 1, v.y * T - 1); }
+  for (const k of b.obst) { const [x, y] = k.split(',').map(Number), v = vis(x, y); blit(pc, shadowSprite(RES), v.x * T + 3, v.y * T + 22); blit(pc, obstacleSprite(({ forest: [4, 4, 0], sand: [0, 2, 0], road: [1, 3, 2], rocky: [0, 0, 4], town: [1, 3, 2], water: [5, 6, 5] }[BT.terrain] || [0, 1, 2, 3, 4])[(x * 7 + y * 3) % ({ forest: 3, sand: 3, road: 3, rocky: 3, town: 3 }[BT.terrain] || 5)], RES), v.x * T - 1, v.y * T - 1); }
   if (b.walls) for (const w of b.walls.segs) {
     const st = w.hp <= 0 ? 2 : w.gate ? 'gate' : w.hp < w.max / 2 ? 1 : 0;
     const v = vis(b.walls.x, w.y);

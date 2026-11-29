@@ -785,9 +785,10 @@ function tuft(x, px, py, S, rnd) {
 }
 // tło pola bitwy: spokojna trawa (jednostki mają być czytelne), siatka pól
 // motywy pól bitwy zależne od terenu mapy: [góra, dół, łaty, siatka, kępki]
+// [góra, dół, ciemne łaty, siatka, kępki, jasne łaty, scenografia za polem: drzewa / góry]
 const FIELD = {
-  grass: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1], forest: ['#3e7a3a', '#2e5f33', '#264f2c', 'dgreen', 1], sand: ['#d9b57a', '#c49a62', '#b98c58', 'brown', 0.3],
-  road: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1], water: ['#be8a5a', '#a8744a', '#9a6a44', 'dbrown', 0], rocky: ['#7a8a6a', '#5f6e56', '#4f5c48', 'dgray', 0.4], town: ['#8b9bb4', '#6f7f99', '#5a6988', 'dgray', 0],
+  grass: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1, '#6cbb52', 'trees'], forest: ['#3e7a3a', '#2e5f33', '#264f2c', 'dgreen', 1, '#4f8e42', 'forest'], sand: ['#d9b57a', '#c49a62', '#b98c58', 'brown', 0.3, '#e8c88e', 'dunes'],
+  road: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1, '#6cbb52', 'trees'], water: ['#be8a5a', '#a8744a', '#9a6a44', 'dbrown', 0, '#c99a68', null], rocky: ['#7a8a6a', '#5f6e56', '#4f5c48', 'dgray', 0.4, '#8c9c7a', 'mountains'], town: ['#8b9bb4', '#6f7f99', '#5a6988', 'dgray', 0, '#9aaac2', null],
 };
 export function renderField(cols, rows, seed = 1, S = 2, top = 0, side = 0, theme = 'grass') {
   const W = (cols + 0.5) * TS + 2 * side, H = (rows - 1) * HEX.ry + 2 * HEX.hh + top, c = canvas(W * S, H * S), x = c.getContext('2d'), rnd = noise(seed), F = FIELD[theme] || FIELD.grass;
@@ -795,7 +796,8 @@ export function renderField(cols, rows, seed = 1, S = 2, top = 0, side = 0, them
   const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, F[0]); g.addColorStop(1, F[1]);
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   x.filter = `blur(${12 * S}px)`;
-  for (let i = 0; i < 12; i++) { x.fillStyle = F[2]; x.beginPath(); x.arc(rnd() * W, rnd() * H, 12 + rnd() * 22, 0, 7); x.fill(); } // tylko ciemniejsze łaty: tło ma nie konkurować z jednostkami
+  for (let i = 0; i < 24; i++) { x.fillStyle = i % 2 ? F[2] : F[5]; x.globalAlpha = i % 2 ? 1 : 0.4; x.beginPath(); x.ellipse(rnd() * W, rnd() * H, 14 + rnd() * 26, 9 + rnd() * 14, rnd() * 3, 0, 7); x.fill(); } x.globalAlpha = 1; // łagodne łaty światła i cienia
+  if (F[4] >= 1) { x.globalAlpha = 0.45; x.fillStyle = '#8a6a48'; for (let i = 0; i < 4; i++) { x.beginPath(); x.ellipse(rnd() * W, top + rnd() * (H - top), 10 + rnd() * 16, 5 + rnd() * 6, 0, 0, 7); x.fill(); } x.globalAlpha = 1; } // wydeptana ziemia
   x.filter = 'none';
   if (theme === 'road') { x.fillStyle = '#9a7a55'; x.fillRect(0, top + H * 0.42, W, 34); x.fillStyle = '#b8936a'; x.fillRect(0, top + H * 0.42 + 12, W, 10); }
   if (theme === 'water') { // pokłady dwóch łodzi z deskami, woda za burtą (górny pas i boki)
@@ -805,17 +807,26 @@ export function renderField(cols, rows, seed = 1, S = 2, top = 0, side = 0, them
     x.fillStyle = '#4a3020'; x.fillRect(W / 2 - 1, top, 3, H); x.fillRect(0, top, W, 3); x.fillRect(side, top, 3, H); x.fillRect(W - side - 3, top, 3, H); // burty i styk pokładów
   }
   if (theme === 'town') { x.fillStyle = '#7a8aa4'; for (let yy = 0; yy < H; yy += 9) for (let xx = (yy / 9 % 2) * 9; xx < W; xx += 18) x.fillRect(xx, yy, 8, 1); }
-  const img = x.getImageData(0, 0, W * S, H * S), d = img.data;
-  x.putImageData(img, 0, 0);
-  quantize(x, W * S, H * S, false);
+  { // winieta: brzegi pola ciemniejsze, środek w świetle
+    const v = x.createRadialGradient(W / 2, H * 0.55, W * 0.3, W / 2, H * 0.55, W * 0.75); v.addColorStop(0, '#00000000'); v.addColorStop(1, '#0a0a1a4c');
+    x.fillStyle = v; x.fillRect(0, 0, W, H);
+  }
+  quantize(x, W * S, H * S); // z ditheringiem: łaty i winieta przechodzą płynnie zamiast plakatowych plam
   for (let i = 0; i < 70 * F[4]; i++) tuft(x, Math.floor(rnd() * W), Math.floor(rnd() * H), S, rnd);
   if (theme === 'sand') for (let i = 0; i < 40; i++) { x.fillStyle = rnd() < 0.5 ? PAL.tan : PAL.brown; x.fillRect(Math.floor(rnd() * W), Math.floor(rnd() * H), 1, 1 / S); }
+  if (theme !== 'water' && theme !== 'town') for (let i = 0; i < 30; i++) { const px = Math.floor(rnd() * W), py = top + Math.floor(rnd() * (H - top)); x.fillStyle = PAL.dgray; x.fillRect(px, py + 1, 3, 1); x.fillStyle = PAL.gray; x.fillRect(px, py, 2, 1); } // kamyki
   // siatka heksów: kropkowana krawędź w palecie, wyraźna, ale nie krzykliwa
   const q = 1 / S; x.fillStyle = PAL[F[3]];
   for (let iy = 0; iy < H * S; iy++) for (let ix = (iy & 1); ix < W * S; ix += 2) {
     const h = hexAt((ix + 0.5) / S - side, (iy + 0.5) / S - top);
     if (h.x >= 0 && h.y >= 0 && h.x < cols && h.y < rows && h.n > 1 - 1.3 / 16) x.fillRect(ix * q, iy * q, q, q);
   }
+  // scenografia za polem (górny margines): ściana lasu, pasmo gór albo wydmy; dalsze rzędy niżej przykrywają wyższe
+  const sc = F[6], put = [];
+  if (sc === 'trees' || sc === 'forest') for (let row = 0; row < (sc === 'forest' ? 2 : 1); row++) for (let px = -10 + row * 7; px < W; px += sc === 'forest' ? 11 : 13 + rnd() * 16) put.push([decoSprite(3, Math.floor(rnd() * 1e6), S), px + rnd() * 4, top - 30 - row * 9 + rnd() * 5]);
+  if (sc === 'mountains' || sc === 'dunes') for (let px = -20; px < W; px += 34 + rnd() * 10) put.push([decoSprite(4, sc === 'dunes' ? [2, 5][Math.floor(rnd() * 2)] : [0, 1, 3, 4, 6, 7][Math.floor(rnd() * 6)], S), px, top - 40 + rnd() * 6]);
+  x.setTransform(1, 0, 0, 1, 0, 0); x.scale(S, S); x.imageSmoothingEnabled = false;
+  put.sort((a, b) => a[2] - b[2]).forEach(([img, px, py]) => blit(x, img, px, py));
   return c;
 }
 
