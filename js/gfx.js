@@ -151,6 +151,7 @@ export function upscale(c, S) {
 }
 // sprite: rysowany w 32 px (paleta, cień, obrys), potem wygładzająco powiększany do rozdzielczości S
 function make(key, w, h, draw, opts = {}) {
+  if (!opts.native) return makeHD(key, w, h, draw, opts); // wszystko w 2× z nadpróbkowaniem; stary tor tylko dla sprite'ów natywnych
   const S = opts.S || 1; key += '@' + S;
   if (!cache.has(key)) {
     const base = opts.native || S === 1 ? null : cache.get(key.replace(/@\d+$/, '@1'));
