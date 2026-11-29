@@ -4,7 +4,7 @@ import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js'
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
-import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero, heroBaseMp, makeGuard } from './map.js';
+import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero, heroBaseMp, makeGuard, placeTown, addNeutralTown, townBlock, NEUTRAL_NAMES } from './map.js';
 import { testBalansu } from './balance.js';
 
 const $ = s => document.querySelector(s);
@@ -220,6 +220,7 @@ function editorMenu() {
 function edPanel() {
   const p = $('#panel'), b = (id, txt) => `<button data-ed="${id}" class="${ED.tool === id ? 'main' : ''}">${esc(txt)}</button>`;
   p.innerHTML = `<div class="edbar">${ETERR.map(([v, n]) => b('t' + v, n)).join('')}${b('erase', '🧽 Gumka')}</div><div class="edbar">${EOBJ.map(([id, n]) => b(id, n)).join('')}</div>
+    <div class="edbar">${b('move', ED.pick ? `✋ Przenieś: ${ED.pick.name} → stuknij cel` : '✋ Przenieś miasto/bohatera')}${b('town', '🏘 Miasto neutralne')}${b('owner', '🚩 Właściciel miasta')}</div>
     <div class="edbar"><button data-ed="clear">🧹 Usuń wszystkie obiekty</button><span class="sep"></span><button data-ed="save">💾 Zapisz mapę</button><button data-ed="quit">✖ Wyjdź</button><button class="main" data-ed="play">Zagraj ▶</button></div>`;
   p.querySelectorAll('[data-ed]').forEach(el => el.onclick = () => {
     const a = el.dataset.ed;
@@ -227,7 +228,7 @@ function edPanel() {
     if (a === 'quit') { ED = null; return menu(); }
     if (a === 'play') return edPlay();
     if (a === 'clear') { G.objects = []; edRebake(); renderHud(); say('Mapa wyczyszczona z obiektów. Miasta i bohaterowie zostają.'); return; }
-    ED.tool = a; edPanel();
+    ED.tool = a; ED.pick = null; edPanel();
   });
 }
 function edRebake() { clearTimeout(edBake); edBake = setTimeout(() => { if (G) { bakeTerrain(); miniBase = null; dirty = true; } }, 400); dirty = true; }
@@ -235,6 +236,14 @@ function edTap(x, y) {
   const t = ED.tool, i = y * MW + x, obj = G.objects.find(o => o.x === x && o.y === y);
   if (x < 1 || y < 1 || x >= MW - 1 || y >= MH - 1) return say('Brzegu mapy nie ruszamy.');
   const fixed = G.towns.some(q => q.x === x && q.y === y) || G.blockedTiles.has(x + ',' + y) || G.heroes.some(h => h.x === x && h.y === y);
+  const town = G.towns.find(q => q.x === x && q.y === y), hero = G.heroes.find(h => h.x === x && h.y === y);
+  if (t === 'move' || t === 'town' || t === 'owner') return edTown(t, x, y, town, hero);
+  if (t === 'erase' && town) {
+    if (!G.players[town.owner].neutral) return say('Usunąć można tylko miasto neutralne. Stolice graczy przenieś albo oddaj.');
+    if (hero) return say('W mieście stoi bohater.');
+    for (const [bx, by] of townBlock(x, y)) G.blockedTiles.delete(bx + ',' + by);
+    G.towns.splice(G.towns.indexOf(town), 1); edRebake(); renderHud(); return say(`${town.name} znika z mapy.`);
+  }
   if (t === 'erase') { if (!obj) return say('Tu nie ma czego zmazać.'); G.objects.splice(G.objects.indexOf(obj), 1); }
   else if (/^t\d$/.test(t)) {
     if (fixed) return say('Pod miastem i bohaterem terenu nie zmienisz.');
@@ -248,6 +257,43 @@ function edTap(x, y) {
     G.objects.push({ id: G.nextId++, x, y, ...o });
   }
   edRebake();
+}
+// miasta i bohaterowie: przenoszenie (dwa stuknięcia), nowe miasto neutralne, zmiana właściciela
+const edFree = (x, y, self) => x >= 1 && y >= 1 && x < MW - 1 && y < MH - 1 && LAND.concat(3).includes(G.tiles[y * MW + x])
+  && !G.objects.some(o => o.x === x && o.y === y) && !G.towns.some(q => q !== self && (q.x === x && q.y === y || townBlock(q.x, q.y).some(([bx, by]) => bx === x && by === y)))
+  && !G.heroes.some(h => h !== self && h.x === x && h.y === y);
+const edTownFits = (x, y, self) => edFree(x, y, self) && townBlock(x, y).every(([bx, by]) => edFree(bx, by, self) && !G.heroes.some(h => h.x === bx && h.y === by));
+function edTown(t, x, y, town, hero) {
+  if (t === 'owner') {
+    if (!town) return say('Stuknij miasto.');
+    if (hero) return say('W mieście stoi bohater — najpierw go przenieś.');
+    const owners = G.players.filter(p => p.alive || p.neutral).map(p => p.id), i = owners.indexOf(town.owner);
+    town.owner = owners[(i + 1) % owners.length];
+    if (G.players[town.owner].neutral && !town.garrison.length) town.garrison = [{ uid: FMAP[town.fid].units[0].id, count: 30 }, { uid: FMAP[town.fid].units[1].id, count: 12 }];
+    renderHud(); dirty = true; return say(`${town.name}: teraz ${G.players[town.owner].neutral ? 'niezależne' : G.players[town.owner].name}.`);
+  }
+  if (t === 'town') {
+    if (!edTownFits(x, y)) return say('Miasto potrzebuje wolnego lądu: to pole oraz pola nad nim i po lewej.');
+    const name = NEUTRAL_NAMES.find(n => !G.towns.some(q => q.name === n)) || 'Nowe Osiedle';
+    addNeutralTown(G, x, y, name); edRebake(); renderHud(); return say(`Nowe miasto neutralne: ${name}.`);
+  }
+  if (!ED.pick) { // przenoszenie: pierwsze stuknięcie wybiera
+    const pick = hero || town; if (!pick) return say('Stuknij miasto albo bohatera.');
+    ED.pick = pick; edPanel(); return say(`${pick.name}: stuknij nowe miejsce.${hero && town ? ' Stuknij to samo pole jeszcze raz, żeby przenieść całe miasto.' : ''}`);
+  }
+  if (ED.pick === hero && town) { ED.pick = town; edPanel(); return say(`${town.name} (z bohaterem): stuknij nowe miejsce.`); }
+  const p = ED.pick; ED.pick = null; edPanel();
+  if (G.towns.includes(p)) {
+    if (!edTownFits(x, y, p)) return say('Tu się nie zmieści: miasto potrzebuje wolnego lądu (pole, nad nim i po lewej).');
+    const inside = G.heroes.filter(h => h.x === p.x && h.y === p.y);
+    placeTown(G, p, x, y); inside.forEach(h => { h.x = x; h.y = y; });
+  } else {
+    const tw = G.towns.find(q => q.x === x && q.y === y);
+    if (tw) { if (tw.owner !== p.owner || G.heroes.some(h => h !== p && h.x === x && h.y === y)) return say('Bohater wejdzie tylko do własnego, pustego miasta.'); }
+    else if (!edFree(x, y, p) || G.tiles[y * MW + x] === 3 || G.blockedTiles.has(x + ',' + y)) return say('Bohater stanie tylko na wolnej trawie, drodze albo piasku.');
+    p.x = x; p.y = y;
+  }
+  edRebake(); renderHud(); say(`${p.name}: nowe miejsce ${x}, ${y}.`);
 }
 // miasta, do których nie da się dojść lądem od twojej stolicy (obiekty pomijamy — da się je pokonać)
 function edUnreach() {
@@ -1170,4 +1216,4 @@ function drawBattle() {
 fx.addEventListener('contextmenu', e => e.preventDefault());
 document.fonts?.ready.then(() => { dirty = true; });
 layout(); requestAnimationFrame(frame); menu();
-window.HzD = { get G() { return G; }, get BT() { return BT; }, battle: battleHook }; // do debugowania w konsoli
+window.HzD = { get G() { return G; }, get BT() { return BT; }, battle: battleHook, edTap: (x, y) => { edTap(x, y); renderHud(); } }; // do debugowania w konsoli

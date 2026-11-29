@@ -67,17 +67,12 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
   const neutral = { id: players.length, fid: 'neutral', neutral: true, human: false, alive: false, gold: 0, res: { beton: 0, paliwo: 0, lajki: 0 }, color: '#c0cbdc', name: 'Niezależni' };
   G.players.push(neutral);
   const spots = [[MW >> 1, (MH >> 1) + 2], [MW >> 1, 4], [MW >> 1, MH - 5], [4, MH >> 1], [MW - 5, MH >> 1]].sort((a, b) => (a[0] === MW >> 1 && a[1] === (MH >> 1) + 2 ? -1 : 0) || r() - 0.5).slice(0, 3);
-  const names = ['Wąchock', 'Pcim Dolny', 'Szczebrzeszyn', 'Bździszewo', 'Kozia Wólka', 'Mrozy Wielkie', 'Pipidówka', 'Psie Pole'].sort(() => r() - 0.5);
+  const names = NEUTRAL_NAMES.slice(0, 8).sort(() => r() - 0.5);
   spots.forEach(([x, y], k) => {
-    const f = FACTIONS[Math.floor(r() * FACTIONS.length)];
+    const fid = FACTIONS[Math.floor(r() * FACTIONS.length)].id; // losowanie przed drogą: stałe ziarna kampanii dają te same mapy
     for (let yy = -2; yy <= 2; yy++) for (let xx = -2; xx <= 2; xx++) set(x + xx, y + yy, 0);
     road(x, y + 1, MW >> 1, MH >> 1);
-    const town = { id: G.nextId++, owner: neutral.id, fid: f.id, x, y, name: names[k], built: { d1: 1, d2: 1, tavern: 1 }, pool: {}, builtToday: false,
-      garrison: [{ uid: f.units[0].id, count: 30 + Math.floor(r() * 20) }, { uid: f.units[1].id, count: 12 + Math.floor(r() * 8) }, { uid: f.units[2].id, count: 5 + Math.floor(r() * 4) }],
-      spells: [1, 2, 3].flatMap(l => SPELLS.filter(q => q.level === l && !q.adv).sort(() => r() - 0.5).slice(0, l === 3 ? 1 : 2).map(q => q.id)) };
-    G.towns.push(town);
-    [[x - 1, y - 1], [x, y - 1], [x - 1, y]].forEach(([bx, by]) => { set(bx, by, 0); G.blockedTiles.add(bx + ',' + by); });
-    set(x, y, 1);
+    addNeutralTown(G, x, y, names[k], r, fid);
   });
   // tylko pola osiągalne z pierwszego miasta są przechodnie; większe jeziora przy lądzie dostają stocznię, ich wyspy zostają
   const land = flood(G, G.towns[0].x, G.towns[0].y), reach = new Set(land), sea = new Set(), lakes = [], keep = new Set();
@@ -179,6 +174,22 @@ function flood(G, sx, sy, water = false) {
 
 export const heroBaseMp = fid => 18 + (FMAP[fid].mods.spd ? 3 : 0);
 export const MAXH = 3; // limit bohaterów jednego gracza (tawerna, areszt)
+// miasto neutralne z garnizonem; zajmuje pole (droga) i trzy pola zabudowy nad nim i obok (generator i edytor)
+export const NEUTRAL_NAMES = ['Wąchock', 'Pcim Dolny', 'Szczebrzeszyn', 'Bździszewo', 'Kozia Wólka', 'Mrozy Wielkie', 'Pipidówka', 'Psie Pole', 'Koziegłowy', 'Ciechocinek', 'Łomianki', 'Pacanów'];
+export const townBlock = (x, y) => [[x - 1, y - 1], [x, y - 1], [x - 1, y]];
+export function placeTown(G, t, x, y) {
+  for (const [bx, by] of townBlock(t.x, t.y)) G.blockedTiles.delete(bx + ',' + by);
+  t.x = x; t.y = y; G.tiles[y * MW + x] = 1;
+  for (const [bx, by] of townBlock(x, y)) { G.tiles[by * MW + bx] = 0; G.blockedTiles.add(bx + ',' + by); }
+}
+export function addNeutralTown(G, x, y, name, r = Math.random, fid = FACTIONS[Math.floor(r() * FACTIONS.length)].id) {
+  const f = FMAP[fid], neutral = G.players.find(p => p.neutral);
+  const town = { id: G.nextId++, owner: neutral.id, fid: f.id, x, y, name, built: { d1: 1, d2: 1, tavern: 1 }, pool: {}, builtToday: false,
+    garrison: [{ uid: f.units[0].id, count: 30 + Math.floor(r() * 20) }, { uid: f.units[1].id, count: 12 + Math.floor(r() * 8) }, { uid: f.units[2].id, count: 5 + Math.floor(r() * 4) }],
+    spells: [1, 2, 3].flatMap(l => SPELLS.filter(q => q.level === l && !q.adv).sort(() => r() - 0.5).slice(0, l === 3 ? 1 : 2).map(q => q.id)) };
+  G.towns.push(town); placeTown(G, town, x, y);
+  return town;
+}
 export function spawnHero(G, p, town, army = [], lid = 0, fid = p.fid) {
   const f = FMAP[fid];
   const h = { id: G.nextId++, owner: p.id, fid, lid, name: f.leaders[lid].name, x: town.x, y: town.y, army, att: 1, def: 1, level: 1, xp: 0, skills: { [SKILLS[(lid * 5 + fid.length * 3) % SKILLS.length].id]: 1 }, machines: {}, spells: [], mana: 20, maxMana: 20, power: 1, luck: 0, morale: 0, spd: 0, arts: [] };
