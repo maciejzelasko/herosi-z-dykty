@@ -351,7 +351,18 @@ function bakeTerrain() {
         blit(x, propSprite(nearRoad && v % 3 === 0 ? 6 + (v >> 8) % 4 * 8 : (v >> 6) % 8 === 6 ? 7 : (v >> 6) % 8, G.terrain.S), tx * T - 1, y * T - 1);
       }
     }
-    for (let y = 0; y < MH; y++) for (let tx = 0; tx < MW; tx++) { const t = G.tiles[y * MW + tx]; if (t === 3 || t === 4) { const v = hash(tx, y); blit(x, decoSprite(t, v, G.terrain.S), tx * T - 1 + (v % 7) - 3, y * T - 9 + ((v >> 4) % 5) - 2); } } }
+    // las: dwa drzewa na pole, góry: masyw zachodzący na sąsiadów; rysowane od góry, żeby bliższe przykrywały dalsze
+    const deco = [], done = new Set();
+    for (let y = 0; y < MH; y++) for (let tx = 0; tx < MW; tx++) {
+      const t = G.tiles[y * MW + tx], v = hash(tx, y), j = n => (v >> n) % 5 - 2;
+      if (t === 3) { deco.push([y * T + 14 + j(4), decoSprite(3, v, G.terrain.S), tx * T - 3 + j(8), y * T - 20 + j(4)]); deco.push([y * T + 24 + j(12), decoSprite(3, v >> 3, G.terrain.S), tx * T + 11 + j(16), y * T - 10 + j(12)]); }
+      if (t === 4 && !done.has(y * MW + tx)) {
+        const blk = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => (y + dy) * MW + tx + dx);
+        if (v % 3 && tx < MW - 1 && y < MH - 1 && blk.every(i => G.tiles[i] === 4 && !done.has(i))) { blk.forEach(i => done.add(i)); deco.push([y * T + 50, decoSprite('big', v, G.terrain.S), tx * T - 8 + j(8), y * T - 12 + j(4)]); } // masyw na 2×2 pola
+        else deco.push([y * T + 20, decoSprite(4, v, G.terrain.S), tx * T - 9 + j(8), y * T - 16 + j(4)]);
+      }
+    }
+    deco.sort((a, b) => a[0] - b[0]).forEach(([, img, dx, dy]) => blit(x, img, dx, dy)); }
   G.terrain.addEventListener?.('contextrestored', () => { if (G) { bakeTerrain(); dirty = true; } });
 }
 function enterGame() {
@@ -367,6 +378,32 @@ function centerOn(h) { if (!h) return; cam.x = h.x * T + 16 - V.lw / 2; cam.y = 
 function clampCam() { cam.x = Math.max(0, Math.min(MW * T - V.lw, cam.x)); cam.y = Math.max(0, Math.min(MH * T - V.lh, cam.y)); }
 const hash = (x, y) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
 
+// mgła: maska 1 px na pole, rozmyta i wypełniona fakturą chmur; przeliczana tylko po zmianie odkrytych pól
+let fogC = null, fogSig = '', cloudC = null, fogTex = null;
+function fogLayer() {
+  let sig = 0; for (let i = 0; i < G.fog.length; i++) if (G.fog[i]) sig = (sig * 31 + i) | 0;
+  if (fogC && fogSig === sig + ':' + MW) return fogC;
+  fogSig = sig + ':' + MW;
+  const K = 8, m = document.createElement('canvas'); m.width = MW + 2; m.height = MH + 2; const mx = m.getContext('2d');
+  mx.fillStyle = '#000'; mx.fillRect(0, 0, MW + 2, MH + 2);
+  for (let i = 0; i < MW * MH; i++) if (G.fog[i]) mx.clearRect(i % MW + 1, ((i / MW) | 0) + 1, 1, 1);
+  fogC ||= document.createElement('canvas'); fogC.width = (MW + 2) * K; fogC.height = (MH + 2) * K;
+  const f = fogC.getContext('2d'); f.clearRect(0, 0, fogC.width, fogC.height);
+  f.imageSmoothingEnabled = true; f.filter = `blur(${K * 0.35}px)`; f.drawImage(m, 0, 0, fogC.width, fogC.height); f.filter = 'none';
+  if (!fogTex) { // faktura chmur: ciemny fiolet z jaśniejszymi smugami
+    fogTex = document.createElement('canvas'); fogTex.width = fogTex.height = 128; const t = fogTex.getContext('2d'), rnd = mulberry(7);
+    t.fillStyle = '#0f0d18'; t.fillRect(0, 0, 128, 128); t.filter = 'blur(5px)';
+    for (let i = 0; i < 40; i++) { t.fillStyle = rnd() < 0.5 ? '#262040' : '#1a1528'; t.beginPath(); t.ellipse(rnd() * 128, rnd() * 128, 8 + rnd() * 18, 5 + rnd() * 9, 0, 0, 7); t.fill(); }
+  }
+  f.globalCompositeOperation = 'source-in'; f.fillStyle = f.createPattern(fogTex, 'repeat'); f.fillRect(0, 0, fogC.width, fogC.height); f.globalCompositeOperation = 'source-over';
+  return fogC;
+}
+function cloudShadow() {
+  if (cloudC) return cloudC;
+  cloudC = document.createElement('canvas'); cloudC.width = 240; cloudC.height = 150; const x = cloudC.getContext('2d'); x.filter = 'blur(14px)'; x.fillStyle = '#0b1a2a';
+  for (const [a, b, rx, ry] of [[80, 80, 55, 35], [130, 65, 60, 40], [170, 85, 45, 30], [110, 95, 70, 28]]) { x.beginPath(); x.ellipse(a, b, rx, ry, 0, 0, 7); x.fill(); }
+  return cloudC;
+}
 function drawMap() {
   pc.setTransform(RES, 0, 0, RES, 0, 0); pc.imageSmoothingEnabled = false;
   pc.fillStyle = PAL.black; pc.fillRect(0, 0, V.lw, V.lh);
@@ -396,12 +433,21 @@ function drawMap() {
   }]);
   items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
   if (sel) dirty = true; // podskakujący bohater
-  // mgła wojny: nieodkryte pola czarne, brzeg przyciemniony
-  if (G.fog) for (let ty = Math.max(0, Math.floor(cy / T)); ty <= Math.min(MH - 1, Math.floor((cy + V.lh) / T)); ty++) for (let tx = Math.max(0, Math.floor(cx / T)); tx <= Math.min(MW - 1, Math.floor((cx + V.lw) / T)); tx++) {
-    const i = ty * MW + tx;
-    if (!G.fog[i]) { pc.fillStyle = '#0f0d18'; pc.fillRect(tx * T - cx, ty * T - cy, T, T); }
-    else if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const x = tx + dx, y = ty + dy; return x >= 0 && y >= 0 && x < MW && y < MH && !G.fog[y * MW + x]; })) { pc.fillStyle = '#0f0d1888'; pc.fillRect(tx * T - cx, ty * T - cy, T, T); }
+  const now = performance.now(), x0 = Math.max(0, Math.floor(cx / T)), x1 = Math.min(MW - 1, Math.floor((cx + V.lw) / T)), y0 = Math.max(0, Math.floor(cy / T)), y1 = Math.min(MH - 1, Math.floor((cy + V.lh) / T));
+  // błyski słońca na wodzie
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (G.tiles[ty * MW + tx] === 2) for (let k = 0; k < 2; k++) {
+    const v = hash(tx * 7 + k, ty * 13), ph = (now / 1400 + (v % 1000) / 1000) % 1; if (ph > 0.3) continue;
+    const a = Math.sin(ph / 0.3 * Math.PI), px = tx * T - cx + 4 + v % 22, py = ty * T - cy + 4 + (v >> 5) % 22;
+    pc.globalAlpha = a; pc.fillStyle = PAL.white; pc.fillRect(px, py, 3 * a + 1, 1); pc.fillStyle = PAL.cyan; pc.fillRect(px + 1, py - 1, 1, 1); pc.globalAlpha = 1;
   }
+  // cienie chmur płynące nad mapą
+  pc.imageSmoothingEnabled = true; pc.globalAlpha = 0.16;
+  for (let i = 0; i < 4; i++) { const wx = MW * T + 500, px = ((now / 60 * (0.8 + i * 0.15) + i * 977) % wx) - 250, py = ((i * 613) % (MH * T)) + Math.sin(now / 9000 + i) * 30; pc.drawImage(cloudShadow(), px - cx, py - cy, 240, 150); }
+  pc.globalAlpha = 1;
+  // mgła wojny: miękka, chmurna krawędź
+  if (G.fog) pc.drawImage(fogLayer(), -cx - T, -cy - T, (MW + 2) * T, (MH + 2) * T);
+  pc.imageSmoothingEnabled = false;
+  dirty = true; // woda i chmury żyją
   beginFx();
   const ts = Math.max(8, minPx(13));
   for (const t of G.towns) if (seen(t.x, t.y)) text(t.name, t.x * T - cx, t.y * T - cy + 30, { size: ts, color: G.players[t.owner].color, box: '#181425cc', bold: true });

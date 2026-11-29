@@ -636,20 +636,43 @@ export function objSprite(type, color, S = 2) {
   }, { S });
 }
 // dekoracje terenu: drzewa i góry (wyższe niż pole, 32×40)
+// drzewa (24×34, dwa na pole lasu) i masywy górskie (48×44, zachodzą na sąsiadów); światło z lewej góry
 export function decoSprite(t, v = 0, S = 2) {
-  return make('d' + t + (v % 4), 32, 40, pt => {
-    const { r, e, poly } = pt;
-    if (t === 3) {
-      const g = v % 2 ? 'dgreen' : 'green2', g2 = v % 2 ? 'green2' : 'green';
-      if (v % 4 < 2) { r(14, 28, 4, 10, 'dbrown'); e(16, 22, 12, 9, g); e(12, 16, 8, 7, g2); e(20, 14, 7, 7, g); e(16, 9, 6, 5, g2); r(11, 15, 2, 2, 'yellow'); }
-      else { r(14, 32, 4, 6, 'dbrown'); poly([[2, 34], [16, 14], [30, 34]], 'dgreen'); poly([[5, 26], [16, 6], [27, 26]], 'green2'); poly([[9, 17], [16, 0], [23, 17]], 'dgreen'); }
+  const k = v % 8;
+  if (t === 3) return make('tree' + k, 24, 34, pt => {
+    const { r, e, poly, sl } = pt;
+    if (k < 5) { // liściaste: cień korony od dołu z prawej, światło z lewej góry
+      const s = [1, 0.9, 1.05, 0.85, 0.95][k], cx = 12, cy = 15;
+      r(10.5, 22, 3, 11, 'dbrown'); r(10.5, 22, 1, 10, 'brown'); sl(12, 25, 16, 21, 'dbrown', 1.2);
+      e(cx, cy + 2, 10 * s, 9 * s, 'dgreen');
+      e(cx - 4 * s, cy, 6 * s, 5.5 * s, 'green2'); e(cx + 3 * s, cy - 3 * s, 6 * s, 5 * s, 'green2'); e(cx, cy - 6 * s, 5 * s, 4.5 * s, 'green2');
+      e(cx - 5 * s, cy - 2 * s, 3.2 * s, 2.6 * s, 'green'); e(cx - 1 * s, cy - 8 * s, 2.6 * s, 2 * s, 'green'); e(cx + 2 * s, cy - 4 * s, 2.2 * s, 1.8 * s, 'green');
+      e(cx + 5 * s, cy + 5 * s, 4 * s, 3 * s, 'ddgreen');
+      if (k === 2) { r(7, 14, 1.5, 1.5, 'red'); r(14, 11, 1.5, 1.5, 'red'); r(10, 19, 1.5, 1.5, 'red'); } // jabłonka
+    } else { // świerki: piętra igliwia, jaśniejsza lewa krawędź
+      const top = [2, 0, 4][k - 5];
+      r(10.5, 28, 3, 5, 'dbrown');
+      for (let i = 0; i < 4; i++) { const y0 = top + i * 6.5, w = 4 + i * 2.6;
+        poly([[12, y0], [12 - w, y0 + 9], [12 + w, y0 + 9]], 'dgreen');
+        poly([[12, y0], [12 - w, y0 + 9], [12 - w * 0.2, y0 + 8]], 'green2');
+        poly([[12, y0 + 1], [12 - w * 0.55, y0 + 6], [12 - w * 0.3, y0 + 6]], 'green'); }
     }
-    if (t === 4) {
-      const k = v % 4, pk = [13, 18, 9, 22][k], h = [8, 4, 12, 6][k];
-      poly([[0, 39], [pk, h], [pk + 6, h + 9], [pk + 10, h + 4], [32, 39]], k % 2 ? 'slate' : 'dgray');
-      poly([[pk, h], [pk - 6, h + 16], [pk + 3, h + 11], [pk + 6, h + 9]], 'gray'); poly([[pk - 3, h + 5], [pk, h], [pk + 3, h + 4], [pk + 1, h + 6]], 'white');
-      poly([[pk + 10, h + 4], [pk + 8, h + 10], [pk + 13, h + 12]], 'lgray'); r(4 + k * 3, 32, 6, 3, 'navy'); r(20, 34 - k, 5, 2, 'dgray');
-    }
+  }, { S });
+  const big = t === 'big', W = big ? 80 : 48, H = big ? 66 : 44;
+  return make((big ? 'mtnL' : 'mtn') + k, W, H, pt => { // góry: oświetlone lewe zbocze, cień z prawej, śnieg na wyższych; co trzecia z brązowej skały
+    const { r, e, poly, sl } = pt, z = big ? 1.65 : 1, B = H - 1;
+    const [lit, sh, hi, deep] = k % 3 === 2 ? ['tan', 'brown', 'sand', 'dbrown'] : ['gray', 'dgray', 'lgray', 'slate'];
+    const pk = big ? [40, 36, 44, 38, 42, 35, 45, 39][k] : [22, 26, 19, 28, 24, 21, 27, 23][k], ty = big ? [3, 6, 2, 5, 4, 8, 3, 6][k] : [4, 9, 2, 11, 6, 3, 8, 12][k];
+    for (const bx of big ? [14, 66] : [pk > 24 ? 12 : 36]) { const bt = ty + 10 * z + (bx > 40 ? 4 : 0), bw = 13 * z; // szczyty w tle
+      poly([[bx - bw, B], [bx, bt], [bx + bw, B]], deep); poly([[bx - bw, B], [bx, bt], [bx - 2, B]], sh); if (big && bx < 40) poly([[bx - 3, bt + 5], [bx, bt], [bx + 4, bt + 6], [bx + 1, bt + 4]], 'lgray'); }
+    poly([[1, B], [pk, ty], [W - 1, B]], sh);
+    poly([[1, B], [pk, ty], [pk - 2 * z, ty + 9 * z], [pk + 2 * z, ty + 17 * z], [pk - 3 * z, ty + 25 * z], [pk + z, B]], lit);
+    poly([[pk, ty], [pk - 6 * z, ty + 11 * z], [pk - 2 * z, ty + 9 * z]], hi);
+    sl(pk + 4 * z, ty + 9 * z, pk + 9 * z, ty + 22 * z, deep, 1.2); sl(pk + 10 * z, ty + 16 * z, pk + 15 * z, ty + 28 * z, deep, 1); sl(pk - 8 * z, ty + 20 * z, pk - 12 * z, ty + 30 * z, sh, 1);
+    if (big) { sl(pk + 3, ty + 30, pk + 12, ty + 50, deep, 1.2); sl(pk - 14, ty + 34, pk - 20, ty + 52, sh, 1); }
+    if (ty < 8 || big) poly([[pk - 5 * z, ty + 7 * z], [pk, ty], [pk + 6 * z, ty + 8 * z], [pk + 3 * z, ty + 6 * z], [pk + z, ty + 9 * z], [pk - 2 * z, ty + 6 * z]], 'white');
+    else poly([[pk - 2, ty + 3], [pk, ty], [pk + 3, ty + 4], [pk, ty + 3]], hi);
+    e(6, B - 1, 5, 2.2, 'dgreen'); e(W - 8, B - 1, 6, 2.2, 'dgreen'); e(9, B - 2, 2.5, 1.5, 'green2'); r(W * 0.6, B - 3, 3, 2, lit); r(W * 0.6 + 1, B - 3, 1.5, 1, hi); // podnóże
   }, { S });
 }
 export function shadowSprite(S = 1) {
@@ -679,13 +702,19 @@ export function renderTerrain(tiles, MW, MH, seed = 1, S = 2) {
   // piasek, potem woda z piaszczystym brzegiem, droga
   const layer = (type, color, grow, blur) => {
     x.filter = `blur(${blur * S}px)`; x.fillStyle = color; const pth = new Path2D();
-    for (let i = 0; i < MW * MH; i++) if (tile(i) === type) { const tx = i % MW, ty = (i / MW) | 0; pth.rect(tx * TS - grow, ty * TS - grow, TS + 2 * grow, TS + 2 * grow); }
+    const jr = noise(seed + type * 101); // woda: zlepek kół o losowym promieniu — brzeg nieregularny zamiast kratki
+    for (let i = 0; i < MW * MH; i++) if (tile(i) === type) { const tx = i % MW, ty = (i / MW) | 0;
+      if (type !== 2) { pth.rect(tx * TS - grow, ty * TS - grow, TS + 2 * grow, TS + 2 * grow); continue; }
+      for (let k = 0; k < 3; k++) { const X = tx * TS + 16 + (k ? jr() * 24 - 12 : 0), Y = ty * TS + 16 + (k ? jr() * 24 - 12 : 0), R = Math.max(2, (k ? 10 : 20) + grow + jr() * 5); pth.moveTo(X + R, Y); pth.arc(X, Y, R, 0, 7); } }
     x.fill(pth);
   };
+  layer(3, '#2f6a3c', 7, 9); layer(3, '#22553a', -2, 10); // runo leśne pod drzewami
+  layer(4, '#8a8274', 6, 7); layer(4, '#6a6670', -3, 10); // skaliste podłoże gór
   layer(5, '#d9b57a', 4, 6);
-  layer(2, '#c9a86e', 6, 5);
-  layer(2, '#2a6fa8', 1, 6);
-  layer(2, '#16508a', -4, 14);
+  layer(2, '#c9a86e', 7, 9);
+  layer(2, '#3d9bd0', 3, 10); layer(2, '#3d9bd0', 0, 6); // płycizna, zaokrąglone rogi
+  layer(2, '#2a6fa8', -5, 9);
+  layer(2, '#16508a', -10, 12); // głębia
   x.filter = 'none';
   // drogi: linie między sąsiednimi polami drogi
   x.lineCap = 'round'; x.strokeStyle = '#9a6a45'; x.lineWidth = 16; x.filter = `blur(${2 * S}px)`;
@@ -702,6 +731,17 @@ export function renderTerrain(tiles, MW, MH, seed = 1, S = 2) {
   const img = x.getImageData(0, 0, W * S, H * S), d = img.data;
   for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * 16; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
   x.putImageData(img, 0, 0);
+  { // piana przy brzegu: piksele wody stykające się z lądem (pierścień 1 pełny, pierścień 2 w szachownicę)
+    const im = x.getImageData(0, 0, W * S, H * S), q = im.data, WW = W * S, HH = H * S, wet = new Uint8Array(WW * HH);
+    for (let i = 0; i < WW * HH; i++) wet[i] = q[i * 4 + 2] > q[i * 4] + 40; // gładki obraz przed kwantyzacją: niebieskie = woda (na lądzie nic nie jest niebieskie)
+    const fw = hex2rgb(P.white), fc = hex2rgb(P.cyan), R = Math.max(1, S);
+    for (let y = 0; y < HH; y++) for (let X = 0; X < WW; X++) {
+      const i = y * WW + X; if (!wet[i]) continue;
+      let d = 9; for (let dy = -2 * R; dy <= 2 * R && d > 1; dy++) for (let dx = -2 * R; dx <= 2 * R; dx++) { const yy = y + dy, xx = X + dx; if (yy < 0 || xx < 0 || yy >= HH || xx >= WW || wet[yy * WW + xx]) continue; d = Math.min(d, Math.max(Math.abs(dx), Math.abs(dy))); }
+      if (d <= R) q.set(fw, i * 4); else if (d <= 2 * R && (X + y) % 2 === 0) q.set(fc, i * 4);
+    }
+    x.putImageData(im, 0, 0);
+  }
   quantize(x, W * S, H * S);
   x.setTransform(1, 0, 0, 1, 0, 0); x.scale(S, S);
   // detale w kolorach palety: kępki trawy, kwiatki, fale
@@ -710,7 +750,8 @@ export function renderTerrain(tiles, MW, MH, seed = 1, S = 2) {
     for (let k = 0; k < 3; k++) {
       const px = tx * TS + Math.floor(rnd() * 28) + 2, py = ty * TS + Math.floor(rnd() * 28) + 2;
       if (t === 0 || t === 3 || t === 4) tuft(x, px, py, S, rnd);
-      if (t === 2 && rnd() < 0.6) { x.fillStyle = PAL.blue; x.fillRect(px, py, 5, 1); x.fillStyle = PAL.cyan; x.fillRect(px + 1, py - 1, 2, 1); }
+      if (t === 2 && rnd() < 0.5 && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => tile((ty + dy) * MW + tx + dx) === 2)) { // zmarszczki z dala od brzegu
+        x.fillStyle = PAL.blue; x.fillRect(px, py, 2, 1); x.fillRect(px + 2, py - 1, 3, 1); x.fillRect(px + 5, py, 2, 1); x.fillStyle = PAL.cyan; x.fillRect(px + 2, py - 1, 1.5, 1); }
     }
   }
   return c;
