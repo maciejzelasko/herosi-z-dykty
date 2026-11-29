@@ -213,10 +213,12 @@ export const learnSkill = (h, id) => { (h.skills ||= {})[id] = Math.min(3, (h.sk
 // łódź: z lądu wchodzi się tylko na pole z łodzią; z wody wychodzi się na puste pole lądu (koniec ruchu)
 const isWater = (G, x, y) => G.tiles[y * MW + x] === 2;
 const canStep = (G, sea, x, y) => x >= 0 && y >= 0 && x < MW && y < MH && (sea
-  ? isWater(G, x, y) || (passable(G, x, y) && !thingAt(G, x, y))
+  ? isWater(G, x, y) || (passable(G, x, y) && (!thingAt(G, x, y) || boardTarget(G, x, y)))
   : passable(G, x, y) || (isWater(G, x, y) && shoreTarget(G, x, y)));
 // z lądu na wodę: wsiadanie do łodzi albo abordaż (piraci, bohater w łodzi) bez schodzenia z brzegu
 const shoreTarget = (G, x, y) => { const t = thingAt(G, x, y); return t && (t.kind === 'hero' || t.obj.type === 'boat' || t.obj.type === 'monster'); };
+// z wody na ląd: desant na bandę albo bohatera stojącego przy brzegu
+const boardTarget = (G, x, y) => { const t = thingAt(G, x, y); return t.kind === 'hero' || t.obj?.type === 'monster'; };
 export function leaveBoat(G, h) { if (h.boat) { G.objects.push({ id: G.nextId++, x: h.x, y: h.y, type: 'boat' }); h.boat = false; } }
 // Dijkstra (kolejka kubełkowa co pół punktu ruchu); obiekty zatrzymują ruch (można na nie wejść, nie przez nie)
 export function distMap(G, h) {
@@ -428,7 +430,7 @@ async function fight(G, h, def) {
   }
   // teren pola bitwy: z okolicy miejsca starcia (las, piasek, droga, skały, miasto)
   const bx = def.obj.x, by = def.obj.y, cnt = t => { let n = 0; for (let y = by - 2; y <= by + 2; y++) for (let x = bx - 2; x <= bx + 2; x++) if (x >= 0 && y >= 0 && x < MW && y < MH && G.tiles[y * MW + x] === t) n++; return n; };
-  const terrain = def.kind === 'town' ? 'town' : isWater(G, bx, by) ? 'water' : cnt(3) >= 7 ? 'forest' : cnt(4) >= 6 ? 'rocky' : G.tiles[by * MW + bx] === 5 || cnt(5) >= 8 ? 'sand' : G.tiles[by * MW + bx] === 1 ? 'road' : 'grass';
+  const terrain = def.kind === 'town' ? 'town' : isWater(G, bx, by) || h.boat ? 'water' : cnt(3) >= 7 ? 'forest' : cnt(4) >= 6 ? 'rocky' : G.tiles[by * MW + bx] === 5 || cnt(5) >= 8 ? 'sand' : G.tiles[by * MW + bx] === 1 ? 'road' : 'grass';
   if (terrain === 'water') for (const s of [attSide, defSide]) if (s.hero) s.hero = { ...s.hero, machines: {} }; // na łodzi nie ma miejsca na machiny
   const res = await G.hooks.battle({ terrain, sides: [attSide, defSide], siege, seed: Math.floor(G.r() * 1e9), place: def.kind === 'town' ? def.obj.name : null });
   // strajk i fundusze działają też na mapie
@@ -510,9 +512,10 @@ export async function interact(G, h, th) {
     h.x = o.x; h.y = o.y; return true;
   }
   const ashore = !h.boat && isWater(G, o.x, o.y); // abordaż z brzegu: bohater zostaje na lądzie
+  const moveTo = () => { if (ashore) return false; if (h.boat && !isWater(G, o.x, o.y)) { leaveBoat(G, h); h.mp = 0; } h.x = o.x; h.y = o.y; return true; }; // desant: łódź zostaje, koniec ruchu
   if (o.type === 'monster' && o.guard) { // bandy przy dużej przewadze uciekają albo chcą się przyłączyć
     const ratio = armyValue(h.army) / Math.max(1, armyValue(o.guard.army)), g = o.guard.army[0];
-    const take = () => { G.objects.splice(G.objects.indexOf(o), 1); if (ashore) return false; h.x = o.x; h.y = o.y; return true; };
+    const take = () => { G.objects.splice(G.objects.indexOf(o), 1); return moveTo(); };
     if (ratio > 7) { gainXp(G, h, armyValue(o.guard.army) / 16); if (p.human) msg(G, `${UNITS[g.uid].name} uciekają na widok twojej armii. Zostaje tylko kurz.`); return take(); }
     if (ratio > 3 - 0.5 * sk(h, 'dyplo')) {
       const cost = Math.round(armyValue(o.guard.army) * 0.6 * (1 - 0.2 * sk(h, 'dyplo'))), fits = h.army.length < 7 || h.army.some(a => a.uid === g.uid);
@@ -522,7 +525,7 @@ export async function interact(G, h, th) {
   }
   if (o.guard && !(await fight(G, h, th))) return false;
   if (!G.heroes.includes(h)) return false;
-  if (o.type === 'monster') { G.objects.splice(G.objects.indexOf(o), 1); if (ashore) return false; h.x = o.x; h.y = o.y; return true; }
+  if (o.type === 'monster') { G.objects.splice(G.objects.indexOf(o), 1); return moveTo(); }
   if (o.type === 'agency') {
     if (o.owner !== h.owner) { o.owner = h.owner; if (p.human) msg(G, `${AGENCY} przejęta. Umowy śmieciowe gotowe do podpisu.`); }
     if (p.human) await G.hooks.agency?.(o, h);
