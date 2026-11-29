@@ -51,23 +51,27 @@ export function canvas(w, h, ram = false) {
   if (ram) c.getContext('2d', { willReadFrequently: true }); // sprite w RAM: przeglądarka nie wyczyści go przy braku pamięci GPU
   return c;
 }
-function painter(w, h, S = 1) {
+function painter(w, h, S = 1, hd = false) { // hd: współrzędne co pół piksela, linie wektorowe (pod nadpróbkowanie)
   const c = canvas(w * S, h * S, true), x = c.getContext('2d');
   if (S !== 1) x.scale(S, S);
   const col = v => P[v] || v;
   const pt = {
     c, x, w, h,
-    r: (X, Y, W, H, k) => { if (!k) return; x.fillStyle = col(k); x.fillRect(Math.round(X), Math.round(Y), Math.round(W), Math.round(H)); },
+    r: (X, Y, W, H, k) => { if (!k) return; const q = hd ? v => Math.round(v * 2) / 2 : Math.round; x.fillStyle = col(k); x.fillRect(q(X), q(Y), Math.max(hd ? 0.5 : 0, q(W)), Math.max(hd ? 0.5 : 0, q(H))); },
     p: (X, Y, k) => pt.r(X, Y, 1, 1, k),
     e: (cx, cy, rx, ry, k) => { if (!k) return; x.fillStyle = col(k); x.beginPath(); x.ellipse(cx, cy, Math.max(.5, rx), Math.max(.5, ry), 0, 0, 7); x.fill(); },
     poly: (pts, k) => { x.fillStyle = col(k); x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fill(); },
     l: (x0, y0, x1, y1, k, wd = 1) => { // linia pikselowa (Bresenham) o grubości wd
+      if (hd) return pt.sl(x0 + 0.5, y0 + 0.5, x1 + 0.5, y1 + 0.5, k, wd);
       x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
       const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let er = dx + dy;
       const o = Math.floor((wd - 1) / 2);
       for (;;) { pt.r(x0 - o, y0 - o, wd, wd, k); if (x0 === x1 && y0 === y1) break; const e2 = 2 * er; if (e2 >= dy) { er += dy; x0 += sx; } if (e2 <= dx) { er += dx; y0 += sy; } }
     },
-    ring: (cx, cy, rr, k) => { x.strokeStyle = col(k); x.lineWidth = 1.6; x.beginPath(); x.arc(cx, cy, rr, 0, 7); x.stroke(); },
+    ring: (cx, cy, rr, k, lw = 1.6) => { x.strokeStyle = col(k); x.lineWidth = lw; x.beginPath(); x.arc(cx, cy, rr, 0, 7); x.stroke(); },
+    sl: (x0, y0, x1, y1, k, wd = 1) => { if (!k) return; x.strokeStyle = col(k); x.lineWidth = wd; x.lineCap = 'round'; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); }, // linia wektorowa, zaokrąglone końce
+    half: (cx, cy, rx, ry, k) => { x.fillStyle = col(k); x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, Math.PI, 2 * Math.PI); x.closePath(); x.fill(); }, // górna połowa elipsy (kask, czapka)
+    clipE: (cx, cy, rx, ry, f) => { x.save(); x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, 0, 7); x.clip(); f(); x.restore(); },
     wheel: (cx, cy, rr, hub = 'gray') => { pt.e(cx, cy, rr, rr, 'black'); pt.e(cx, cy, rr * 0.5, rr * 0.5, hub); pt.p(cx - 1, cy - 1, 'lgray'); },
   };
   return pt;
@@ -157,106 +161,158 @@ function make(key, w, h, draw, opts = {}) {
   }
   return cache.get(key);
 }
+// Postacie w wysokiej rozdzielczości: rysowane w 2× (albo wprost w 3×) z nadpróbkowaniem 4×4; każdy piksel dostaje
+// dominujący kolor palety z próbek — czyste krawędzie bez mieszanych odcieni, potem paleta, cień, obrys i wygładzające powiększenie.
+function modeDown(src, f) {
+  const sw = src.width, W = sw / f, H = src.height / f, d = src.getContext('2d').getImageData(0, 0, sw, src.height).data;
+  const c = canvas(W, H, true), x = c.getContext('2d'), out = x.createImageData(W, H), cnt = new Map();
+  for (let y = 0; y < H; y++) for (let X = 0; X < W; X++) {
+    cnt.clear(); let op = 0, best = -1, bn = 0, blend = -1;
+    for (let j = 0; j < f; j++) for (let i = 0; i < f; i++) {
+      const k = ((y * f + j) * sw + X * f + i) * 4; if (d[k + 3] < 128) continue; op++;
+      const key = (d[k] << 16) | (d[k + 1] << 8) | d[k + 2];
+      if (!IDX.has(key)) { blend = key; continue; }
+      const n = (cnt.get(key) || 0) + 1; cnt.set(key, n); if (n > bn) { bn = n; best = key; }
+    }
+    if (op * 2 < f * f) continue;
+    if (best < 0) { const [r, g, b] = RGB[nearest(blend >> 16, (blend >> 8) & 255, blend & 255)]; best = (r << 16) | (g << 8) | b; }
+    out.data.set([best >> 16, (best >> 8) & 255, best & 255, 255], (y * W + X) * 4);
+  }
+  x.putImageData(out, 0, 0);
+  return c;
+}
+function makeHD(key, w, h, draw, opts = {}) {
+  const S = opts.S || 1; key += '@' + S;
+  if (!cache.has(key)) {
+    const b = S >= 2 && S % 2 === 0 ? 2 : S, bk = key.replace(/@\d+$/, '@b' + b);
+    if (!cache.has(bk)) { const pt = painter(w, h, b * 4, true); draw(pt); const f = finish(modeDown(pt.c, 4), opts, 1); f.S = b; keep(cache, bk, f); }
+    const base = cache.get(bk), c = b === S ? base : upscale(base, S / b); c.S = S; keep(cache, key, c);
+  }
+  return cache.get(key);
+}
 const flipCache = (key, base) => { if (!cache.has(key)) keep(cache, key, flipped(base)); return cache.get(key); };
 
-// ---------- ludzie (32×32, patrzą w prawo) ----------
+// ---------- ludzie (32×32 logicznie, rysowani w 2× z nadpróbkowaniem; patrzą w prawo) ----------
+// hr: promień głowy, tw/th: tułów, lh: nogi, lw: grubość kończyn
 const BUILD = {
-  normal: { tw: 9, th: 9, lh: 8, hs: 7, lw: 3 }, thin: { tw: 7, th: 9, lh: 9, hs: 7, lw: 2 }, fat: { tw: 11, th: 9, lh: 7, hs: 7, lw: 3, belly: 3 },
-  big: { tw: 12, th: 10, lh: 9, hs: 8, lw: 4 }, old: { tw: 9, th: 8, lh: 7, hs: 7, lw: 3, hunch: 2 }, woman: { tw: 8, th: 8, lh: 9, hs: 7, lw: 2 },
+  normal: { tw: 9, th: 8, lh: 8, hr: 4.7, lw: 2.7 }, thin: { tw: 7.5, th: 8, lh: 9, hr: 4.5, lw: 2.2 }, fat: { tw: 11, th: 8.5, lh: 7, hr: 4.9, lw: 2.9, belly: 1 },
+  big: { tw: 12, th: 9.5, lh: 8.5, hr: 4.9, lw: 3.3 }, old: { tw: 9, th: 7.5, lh: 7.5, hr: 4.7, lw: 2.5, hunch: 1.5 }, woman: { tw: 8, th: 7.5, lh: 8.5, hr: 4.6, lw: 2.2 },
 };
 function human(pt, o) {
-  const B = BUILD[o.build || 'normal'], skin = o.skin || 'skin', hair = o.hair || 'dbrown', top = o.top || 'dgray', legs = o.legs || 'navy';
-  let ground = 30, seat = null;
+  const B = BUILD[o.build || 'normal'], skin = o.skin || 'skin', hair = o.hair || 'dbrown', top = o.top || 'dgray', legs = o.legs || 'navy', shoes = o.shoes || 'black';
+  const { e, sl } = pt, ground = 30.5;
+  let seat = null;
   if (o.mount) seat = mount(pt, o);
   const cx = 15 + (o.mount === 'horse' ? -1 : 0);
-  const legTop = seat !== null ? seat - 1 : ground - B.lh;
+  const legTop = seat !== null ? seat - 0.5 : ground - B.lh;
   const tTop = legTop - B.th + (seat !== null ? 1 : 0);
-  const tl = cx - (B.tw >> 1), tr = tl + B.tw - 1;
-  const hx = cx - (B.hs >> 1) + 1 + (B.hunch || 0), hy = tTop - B.hs + 1 + (B.hunch ? 1 : 0);
-  // tył: skrzydła husarskie, peleryna
-  if (o.wings) { for (let i = 0; i < 12; i++) { pt.p(tl - 3 + (i % 2), tTop - 9 + i, i % 3 ? 'white' : 'lgray'); pt.p(tl - 2, tTop - 9 + i, 'brown'); } pt.l(tl - 1, tTop - 10, tl - 2, tTop + 4, 'dbrown', 2); }
-  if (o.cape) pt.poly([[tl + 1, tTop], [tl - 3, legTop + 5], [tl + 3, legTop + 5], [tl + 3, tTop]], o.cape);
-  // tylne ramię
-  pt.l(tl + 1, tTop + 2, tl, tTop + 7, DARKN(top), 3);
-  // nogi
+  const tl = cx - B.tw / 2, tr = tl + B.tw, r = B.hr;
+  const hx = cx + 1 + (B.hunch || 0), hy = tTop - r * 0.82 + (B.hunch ? 1 : 0);
+  // tył: skrzydła husarskie, peleryna, długie włosy, kaptur
+  if (o.wings) { sl(tl, tTop + 6, tl - 3, tTop - 9, 'dbrown', 1.6); for (let i = 0; i < 6; i++) e(tl - 3.6 + i * 0.4, tTop - 8 + i * 2.6, 1.8, 1.3, i % 2 ? 'white' : 'lgray'); }
+  if (o.cape) pt.poly([[tl + 1.5, tTop + 0.5], [tl - 3, legTop + 6], [tl + 4, legTop + 6], [tl + 4, tTop + 1]], o.cape);
+  hairBack(pt, o, hx, hy, r, hair);
+  if (o.hat === 'hood') e(hx - 0.6, hy + 0.6, r * 1.3, r * 1.3, o.hatC || 'dgray');
+  // tylne ramię i noga (ciemniejsze)
+  sl(tl + 1.6, tTop + 2, tl + 0.4, tTop + B.th - 0.5, DARKN(top), 2.6);
+  e(tl + 0.4, tTop + B.th, 1.1, 1.1, 'skin2');
   if (seat === null) {
-    if (o.dress) pt.poly([[tl, legTop - 1], [tr, legTop - 1], [tr + 2, legTop + 4], [tl - 2, legTop + 4]], o.dress);
-    const st = o.stride ?? 2;
-    pt.r(cx - 2 - st, legTop, B.lw, B.lh - 1, legs); pt.r(cx + 1 + st - (B.lw - 3), legTop, B.lw, B.lh - 1, legs);
-    pt.r(cx - 3 - st, ground - 1, B.lw + 2, 2, o.shoes || 'black'); pt.r(cx + 1 + st - (B.lw - 3), ground - 1, B.lw + 2, 2, o.shoes || 'black');
-    if (o.socks) { pt.r(cx - 2 - st, ground - 3, B.lw, 2, 'white'); pt.r(cx + 1 + st - (B.lw - 3), ground - 3, B.lw, 2, 'white'); }
+    const st = o.stride ?? 1.8, back = [cx - st, ground - 1], front = [cx + 1.5 + st, ground - 1];
+    if (!o.dress) sl(cx - 0.6, legTop + 1, back[0], back[1], DARKN(legs), B.lw);
+    else sl(cx - 0.6, legTop + 3, back[0], back[1], 'skin2', B.lw * 0.8);
+    e(back[0] + 0.9, ground - 0.5, B.lw * 0.6 + 0.9, 1.1, DARKN(shoes));
+    sl(cx + 1.2, legTop + 1, front[0], front[1], o.dress ? skin : legs, o.dress ? B.lw * 0.8 : B.lw);
+    if (o.socks) pt.r(front[0] - B.lw / 2, ground - 3, B.lw, 1.5, 'white');
+    e(front[0] + 1.1, ground - 0.5, B.lw * 0.6 + 1, 1.1, shoes);
+    if (o.dress) pt.poly([[tl + 0.5, legTop - 1.5], [tr - 0.5, legTop - 1.5], [tr + 1.5, legTop + 4.5], [tl - 1.5, legTop + 4.5]], o.dress);
   } else {
-    pt.r(cx - 1, seat - 2, 7, 3, legs); pt.r(cx + 4, seat - 1, 3, 6, legs); pt.r(cx + 4, seat + 4, 4, 2, o.shoes || 'black');
+    sl(cx, seat - 1, cx + 5, seat - 1, legs, B.lw + 0.4); sl(cx + 5, seat - 1, cx + 5.5, seat + 4.5, legs, B.lw); e(cx + 6.6, seat + 5, 2, 1.1, shoes);
   }
   // tułów
-  const coatLen = o.coat ? 5 : 0;
-  pt.r(tl, tTop + 1, B.tw, B.th - 1 + coatLen, top); pt.r(tl + 1, tTop, B.tw - 2, 1, top);
-  if (B.belly || o.belly) pt.e(tr, tTop + B.th - 4, 3, 3.5, top);
-  if (o.cloth === 'track') { pt.r(tr - 1, tTop + 1, 1, B.th - 1, 'white'); pt.r(tl + 2, tTop + 1, 1, B.th - 1, 'white'); }
-  if (o.cloth === 'uniform') { pt.r(tl, tTop + B.th - 3, B.tw, 1, 'black'); pt.p(tr - 2, tTop + B.th - 3, 'amber'); pt.r(tl + 1, tTop, 3, 1, 'amber'); pt.p(tr - 2, tTop + 3, 'amber'); }
-  if (o.cloth === 'hoodie') { pt.r(cx - 1, tTop + 4, 5, 3, DARKN(top)); pt.p(cx, tTop + 1, 'white'); pt.p(cx + 2, tTop + 1, 'white'); }
-  if (o.cloth === 'suit') { pt.poly([[cx - 1, tTop], [cx + 3, tTop], [cx + 1, tTop + 5]], 'white'); }
-  if (o.cloth === 'sweater') { for (let x = tl + 1; x < tr; x += 2) pt.p(x, tTop + 4, LIGHTN(top)); }
-  if (o.vest) { pt.r(tl, tTop + 1, B.tw, B.th - 1, 'amber'); pt.r(tl, tTop + 3, B.tw, 1, 'lgray'); pt.r(tl, tTop + 6, B.tw, 1, 'lgray'); }
-  if (o.tie) { pt.r(cx + 1, tTop, 2, 1, o.tie); pt.r(cx + 1, tTop + 1, 2, 5, o.tie); pt.p(cx + 1, tTop + 6, o.tie); }
-  if (o.armband) pt.r(tl, tTop + 3, 2, 2, o.armband);
-  if (o.scarf) { pt.r(tl + 1, tTop - 1, B.tw - 1, 3, o.scarf); for (let i = tl + 2; i < tr; i += 2) pt.p(i, tTop, 'white'); pt.r(tr - 2, tTop + 2, 2, 6, o.scarf); pt.p(tr - 2, tTop + 7, 'white'); }
-  if (o.badge) pt.r(tr - 3, tTop + 2, 2, 2, o.badge);
+  const coatLen = o.coat ? 4.5 : 0;
+  pt.x.fillStyle = P[top] || top; pt.x.beginPath(); pt.x.roundRect(tl, tTop, B.tw, B.th + coatLen, [3, 3, 1, 1]); pt.x.fill();
+  if (B.belly || o.belly) e(tr - 0.8, tTop + B.th * 0.62, 3, 3.4, top);
+  if (o.coat) sl(cx + 1.5, tTop + 3, cx + 1.5, tTop + B.th + coatLen - 0.5, DARKN(top), 0.6);
+  if (o.cloth === 'track') { sl(tr - 1.2, tTop + 1, tr - 1.2, tTop + B.th - 0.5, 'white', 0.8); sl(cx, tTop + 1, cx, tTop + B.th - 0.5, LIGHTN(top), 0.6); }
+  if (o.cloth === 'uniform') { pt.r(tl, tTop + B.th - 2.5, B.tw, 1.2, 'black'); pt.r(cx + 1, tTop + B.th - 2.5, 1.2, 1.2, 'amber'); pt.r(tl + 0.5, tTop, 3.5, 1, 'amber'); e(tr - 2, tTop + 3, 0.6, 0.6, 'amber'); e(tr - 2, tTop + 5, 0.6, 0.6, 'amber'); }
+  if (o.cloth === 'hoodie') { pt.x.fillStyle = P[DARKN(top)]; pt.x.beginPath(); pt.x.roundRect(cx - 1, tTop + B.th - 4, 5.5, 3, 1); pt.x.fill(); sl(cx + 1, tTop + 0.5, cx + 1, tTop + 3, 'white', 0.5); sl(cx + 2.6, tTop + 0.5, cx + 2.6, tTop + 3, 'white', 0.5); }
+  if (o.cloth === 'suit') { pt.poly([[cx, tTop], [cx + 4, tTop], [cx + 2, tTop + 4.5]], 'white'); sl(cx - 0.3, tTop + 0.2, cx + 1.6, tTop + 5, DARKN(top), 0.7); sl(cx + 4.3, tTop + 0.2, cx + 2.4, tTop + 5, DARKN(top), 0.7); }
+  if (o.cloth === 'sweater') { for (let x = tl + 1; x < tr - 0.5; x += 2) { sl(x, tTop + 3.5, x + 1, tTop + 4.5, LIGHTN(top), 0.6); sl(x + 1, tTop + 4.5, x + 2, tTop + 3.5, LIGHTN(top), 0.6); } }
+  if (o.vest) { pt.x.fillStyle = P.amber; pt.x.beginPath(); pt.x.roundRect(tl, tTop + 0.5, B.tw, B.th - 0.5, [2.5, 2.5, 1, 1]); pt.x.fill(); pt.r(tl, tTop + 3, B.tw, 1, 'lgray'); pt.r(tl, tTop + 5.5, B.tw, 1, 'lgray'); }
+  if (o.tie) pt.poly([[cx + 1.5, tTop], [cx + 2.7, tTop], [cx + 3, tTop + 5], [cx + 2.1, tTop + 6], [cx + 1.2, tTop + 5]], o.tie);
+  if (o.armband) pt.r(tl + 0.5, tTop + 3, 2, 2, o.armband);
+  if (o.scarf) { pt.x.fillStyle = P[o.scarf]; pt.x.beginPath(); pt.x.roundRect(tl + 1, tTop - 1, B.tw - 1, 2.8, 1.2); pt.x.fill(); pt.r(tr - 2.5, tTop + 1.5, 2, 6, o.scarf); for (let i = tl + 2; i < tr - 1; i += 2) pt.r(i, tTop - 0.5, 1, 1.8, 'white'); pt.r(tr - 2.5, tTop + 6.5, 2, 0.8, 'white'); }
+  if (o.badge) e(tr - 2.2, tTop + 2.6, 1.1, 1.1, o.badge);
   // głowa
-  const hs = B.hs;
-  pt.r(cx, tTop - 1, 3, 2, skin); // szyja
-  pt.r(hx, hy, hs, hs, skin); pt.r(hx + hs, hy + 3, 1, 2, skin); // nos
-  pt.p(hx + hs - 2, hy + 2, 'black'); pt.p(hx + hs - 3, hy + 1, hair === 'white' ? 'lgray' : hair); // oko, brew
-  pt.r(hx + hs - 2, hy + hs - 2, 2, 1, o.lips || 'skin2');
-  pt.p(hx + 1, hy + 3, 'skin2'); // ucho
-  hairDraw(pt, o, hx, hy, hs, hair);
-  if (o.beard === 'full') { pt.r(hx + 2, hy + hs - 3, hs - 1, 4, hair); pt.p(hx + hs - 2, hy + hs - 3, o.lips || 'skin2'); }
-  if (o.beard === 'must') pt.r(hx + hs - 3, hy + hs - 3, 4, 1, hair);
-  if (o.beard === 'stub') for (let i = 0; i < 4; i++) pt.p(hx + 2 + i * 1.5, hy + hs - 1, 'skin2');
-  if (o.glasses === 'sun') { pt.r(hx + 2, hy + 2, hs - 1, 2, 'black'); pt.p(hx + hs, hy + 2, 'black'); }
-  if (o.glasses === 'round') { pt.r(hx + hs - 3, hy + 1, 3, 1, 'black'); pt.p(hx + hs - 3, hy + 2, 'black'); pt.p(hx + hs - 1, hy + 2, 'black'); pt.p(hx + hs - 2, hy + 2, 'cyan'); pt.r(hx + 2, hy + 1, hs - 5, 1, 'black'); }
-  hatDraw(pt, o, hx, hy, hs, hair);
+  pt.r(hx - 1.5, tTop - 1.5, 3, 2.5, skin); // szyja
+  e(hx, hy, r, r * 1.04, skin);
+  e(hx + r * 0.55, hy + r * 0.55, r * 0.5, r * 0.4, skin); // żuchwa
+  e(hx - r * 0.2, hy + r * 0.12, r * 0.22, r * 0.3, 'skin2'); // ucho
+  hairTop(pt, o, hx, hy, r, hair);
+  if (o.hat === 'hood') pt.clipE(hx - 0.6, hy + 0.6, r * 1.3, r * 1.3, () => pt.r(hx - r * 2, hy - r * 2, r * 4, r * 1.35, o.hatC || 'dgray'));
+  face(pt, o, hx, hy, r, hair);
+  hatDraw(pt, o, hx, hy, r);
   // przednie ramię i przedmiot
   const pose = o.pose || ITEM_POSE[o.item] || 'down';
-  const sx = tr - 1, sy = tTop + 2;
-  const hand = pose === 'up' ? [tr + 2, tTop - 4] : pose === 'hold' ? [tr + 3, tTop + 5] : pose === 'face' ? [hx + hs, hy + 3] : [tr + 1, tTop + 8];
-  pt.l(sx, sy, hand[0] - 1, hand[1] - 1, o.coat ? top : top, 3);
-  if (o.item) item(pt, o.item, hand[0], hand[1], o, { tl, tr, tTop, hx, hy, hs, ground });
-  pt.r(hand[0] - 1, hand[1] - 1, 2, 2, o.gloves || skin);
-  if (o.shield) { pt.r(tr + 1, tTop - 2, 5, 15, 'lgray'); pt.r(tr + 2, tTop - 1, 3, 13, 'white'); pt.r(tr + 2, tTop + 3, 3, 2, 'blue'); }
-  if (o.cane) pt.l(tr + 1, hand[1], tr + 3, ground, 'dbrown', 1);
+  const sx = tr - 1.6, sy = tTop + 2;
+  const hand = pose === 'up' ? [tr + 2, tTop - 4] : pose === 'hold' ? [tr + 3, tTop + 5] : pose === 'face' ? [hx + r + 0.5, hy + 1] : [tr + 0.8, tTop + B.th + 0.5];
+  sl(sx, sy, hand[0] - 0.6, hand[1] - 0.6, top, 2.6);
+  if (o.item) item(pt, o.item, hand[0], hand[1], o, { tl, tr, tTop, ground });
+  e(hand[0] - 0.3, hand[1] - 0.3, 1.3, 1.3, o.gloves || skin);
+  if (o.shield) { pt.x.fillStyle = P.lgray; pt.x.beginPath(); pt.x.roundRect(tr + 0.5, tTop - 2, 5.5, 15, 1.5); pt.x.fill(); pt.r(tr + 1.5, tTop - 1, 3.5, 13, 'white'); pt.r(tr + 1.5, tTop + 3, 3.5, 2, 'blue'); }
+  if (o.cane) sl(tr + 1, hand[1], tr + 3, ground, 'dbrown', 1);
+}
+// oczy, brwi, nos, usta, zarost, okulary
+function face(pt, o, hx, hy, r, hair) {
+  const { e, sl } = pt, brow = hair === 'white' || hair === 'lgray' ? 'gray' : DARKN(hair);
+  e(hx + r * 0.98, hy + r * 0.18, 1, 1.15, o.skin || 'skin'); // nos
+  if (o.beard === 'full') { e(hx + r * 0.35, hy + r * 0.62, r * 0.82, r * 0.55, hair); e(hx - r * 0.25, hy + r * 0.2, r * 0.35, r * 0.55, hair); }
+  e(hx + r * 0.42, hy - r * 0.08, 1.05, 1.3, 'white'); e(hx + r * 0.55, hy - r * 0.02, 0.6, 0.85, 'black'); // oko
+  sl(hx + r * 0.1, hy - r * 0.42, hx + r * 0.8, hy - r * 0.5, brow, 0.8);
+  sl(hx + r * 0.42, hy + r * 0.62, hx + r * 0.88, hy + r * 0.56, o.lips || 'dred', 0.7);
+  if (o.beard === 'must') e(hx + r * 0.72, hy + r * 0.42, r * 0.42, r * 0.17, hair);
+  if (o.beard === 'stub') for (let i = 0; i < 4; i++) pt.r(hx + r * (0.05 + i * 0.22), hy + r * (0.78 - i * 0.03), 0.5, 0.5, 'skin2');
+  if (o.glasses === 'sun') { pt.x.fillStyle = P.black; pt.x.beginPath(); pt.x.roundRect(hx + r * 0.1, hy - r * 0.38, r * 0.95, r * 0.55, 0.8); pt.x.fill(); sl(hx - r * 0.1, hy - r * 0.15, hx + r * 0.2, hy - r * 0.15, 'black', 0.6); pt.r(hx + r * 0.3, hy - r * 0.3, 0.6, 0.5, 'gray'); }
+  if (o.glasses === 'round') { pt.ring(hx + r * 0.5, hy - r * 0.05, 1.5, 'black', 0.6); sl(hx - r * 0.1, hy - r * 0.1, hx + r * 0.2, hy - r * 0.1, 'black', 0.5); }
+}
+function hairStyle(o, hair) { return o.hairStyle || (o.hat === 'long' ? 'long' : o.hat === 'bun' ? 'bun' : o.hair ? 'short' : 'bald'); }
+function hairBack(pt, o, hx, hy, r, hair) {
+  const st = hairStyle(o, hair);
+  if (st === 'long') { pt.x.fillStyle = P[hair] || hair; pt.x.beginPath(); pt.x.roundRect(hx - r * 1.2, hy - r * 0.7, r * 1.55, r * 2.4, [r, r * 0.4, 1, 1]); pt.x.fill(); }
+  if (st === 'bun') pt.e(hx - r * 0.75, hy - r * 0.85, r * 0.48, r * 0.48, hair);
+  if (st === 'pony') { pt.e(hx - r * 1.15, hy + r * 0.35, r * 0.42, r * 0.95, hair); pt.e(hx - r * 0.95, hy - r * 0.3, r * 0.3, r * 0.3, o.hairC || 'red'); }
+  if (st === 'curly') for (let a = 2.4; a < 5.6; a += 0.5) pt.e(hx + Math.cos(a) * r * 0.95, hy + Math.sin(a) * r * 0.95, r * 0.42, r * 0.42, hair);
+}
+function hairTop(pt, o, hx, hy, r, hair) {
+  const st = hairStyle(o, hair);
+  if (st === 'bald') { pt.clipE(hx, hy, r, r * 1.04, () => pt.r(hx - r, hy - r * 0.05, r * 0.55, r * 0.5, hair === 'black' ? 'skin2' : 'lgray')); return; }
+  if (st === 'mohawk') { pt.e(hx - r * 0.1, hy - r * 0.95, r * 0.85, r * 0.42, o.hairC || 'pink'); return; }
+  pt.clipE(hx, hy, r + 0.6, r * 1.04 + 0.6, () => { pt.r(hx - r - 1, hy - r - 1, r * 2 + 2, r * 0.62 + 1, hair); pt.e(hx - r * 0.75, hy - r * 0.2, r * 0.7, r * 0.95, hair); });
+  pt.e(hx - r * 0.2, hy + r * 0.12, r * 0.22, r * 0.3, 'skin2'); // ucho na włosach
+  if (st === 'comb') pt.e(hx + r * 0.35, hy - r * 0.8, r * 0.75, r * 0.32, hair);
+  if (st === 'curly') for (let x = -0.7; x <= 0.5; x += 0.4) pt.e(hx + x * r, hy - r * 0.9, r * 0.33, r * 0.33, hair);
+  if (st === 'long' || st === 'pony' || st === 'bun') pt.e(hx + r * 0.3, hy - r * 0.62, r * 0.55, r * 0.28, hair); // grzywka
+}
+function hatDraw(pt, o, hx, hy, r) {
+  const c = o.hatC || 'dgray', { e, sl } = pt;
+  switch (o.hat) {
+    case 'helmet': pt.half(hx - 0.2, hy + 0.3, r * 1.18, r * 1.25, c); pt.r(hx - r * 1.2, hy + 0.3, r * 2.1, 1.2, DARKN(c)); sl(hx + r * 0.2, hy - r * 0.62, hx + r * 1.25, hy - r * 0.62, 'lgray', 1); sl(hx + r * 1.25, hy - r * 0.62, hx + r * 1.3, hy + r * 0.75, 'lgray', 0.9); sl(hx + r * 1.3, hy + r * 0.75, hx + r * 0.7, hy + r * 0.95, 'lgray', 0.8); break; // przezroczysta przyłbica: tylko rama
+    case 'bike': pt.half(hx - 0.3, hy - r * 0.3, r * 1.1, r * 0.85, c); for (const dx of [-0.4, 0.1]) sl(hx + dx * r, hy - r * 1.05, hx + (dx + 0.2) * r, hy - r * 0.45, 'black', 0.5); pt.r(hx + r * 0.6, hy - r * 0.45, 2, 0.8, c); break;
+    case 'cap': pt.half(hx - 0.2, hy - r * 0.35, r * 1.02, r * 0.75, c); pt.x.fillStyle = P[c] || c; pt.x.beginPath(); pt.x.roundRect(hx + r * 0.4, hy - r * 0.48, r * 1.15, 1.2, 0.6); pt.x.fill(); e(hx - r * 0.1, hy - r * 1.05, 0.6, 0.5, LIGHTN(c)); break;
+    case 'beret': e(hx - r * 0.1, hy - r * 0.78, r * 1.18, r * 0.48, c); pt.r(hx - 0.3, hy - r * 1.35, 0.8, 1.2, c); break;
+    case 'foil': pt.poly([[hx - r * 1.05, hy - r * 0.35], [hx + r * 0.95, hy - r * 0.35], [hx - r * 0.05, hy - r - 6]], 'lgray'); sl(hx - r * 0.5, hy - r * 0.6, hx - r * 0.1, hy - r - 2, 'white', 0.5); sl(hx + r * 0.3, hy - r * 0.5, hx, hy - r - 1, 'gray', 0.5); e(hx - r * 0.05, hy - r - 6.3, 0.8, 0.8, 'white'); break;
+    case 'fire': pt.half(hx - 0.2, hy - r * 0.2, r * 1.05, r * 0.95, c); pt.x.fillStyle = P[c] || c; pt.x.beginPath(); pt.x.roundRect(hx - r * 1.6, hy - r * 0.32, r * 2.8, 1.4, 0.7); pt.x.fill(); pt.poly([[hx - 0.2, hy - r * 1.2], [hx + 1, hy - r * 0.6], [hx - 0.2, hy - r * 0.35], [hx - 1.4, hy - r * 0.6]], 'amber'); break;
+    case 'beanie': pt.half(hx - 0.2, hy - r * 0.25, r * 1.05, r * 1.0, c); pt.x.fillStyle = P[LIGHTN(c)]; pt.x.beginPath(); pt.x.roundRect(hx - r * 1.1, hy - r * 0.5, r * 2.1, 1.8, 0.8); pt.x.fill(); e(hx - 0.2, hy - r * 1.35, 1.3, 1.3, 'white'); break;
+    case 'hood': break; // rysowany przy głowie
+    case 'headband': pt.clipE(hx, hy, r + 0.3, r * 1.04 + 0.3, () => pt.r(hx - r - 1, hy - r * 0.62, r * 2 + 2, 1.5, c)); sl(hx - r, hy - r * 0.5, hx - r - 2.5, hy - r * 0.1, c, 1); sl(hx - r, hy - r * 0.5, hx - r - 2, hy + r * 0.3, c, 0.9); break;
+    case 'beret_mil': e(hx - r * 0.05, hy - r * 0.75, r * 1.1, r * 0.4, c); e(hx + r * 0.45, hy - r * 0.7, 0.6, 0.6, 'amber'); break;
+    case 'hussar': pt.half(hx - 0.2, hy - r * 0.2, r * 1.05, r * 0.95, c); sl(hx - 0.2, hy - r * 1.1, hx - 1.5, hy - r - 5, 'lgray', 1.2); pt.r(hx - r * 1.05, hy - r * 0.25, 1.4, r * 1.1, c); break;
+  }
 }
 const nameOf = c => P[c] ? c : NAMES.find(n => P[n] === c);
 const DARKN = c => { const i = NAMES.indexOf(nameOf(c)); return i < 0 ? c : NAMES[DARK[i]]; }, LIGHTN = c => { const i = NAMES.indexOf(nameOf(c)); return i < 0 ? c : NAMES[LIGHT[i]]; };
 const ITEM_POSE = { flare: 'up', clip: 'hold', banner: 'up', mega: 'hold', selfie: 'up', ext: 'hold', foam: 'hold', baton: 'hold', pen: 'hold', phone: 'hold', calc: 'hold', cup: 'hold', flyers: 'hold', dowse: 'hold', binoc: 'face', drum: 'hold', cat: 'hold', cash: 'hold', sausage: 'hold', shovel: 'hold', oil: 'hold', net: 'hold', ring: 'up', sign: 'up', rosary: 'down', fan: 'hold' };
 
-function hairDraw(pt, o, hx, hy, hs, hair) {
-  const st = o.hairStyle || (o.hat === 'long' ? 'long' : o.hat === 'bun' ? 'bun' : o.hair ? 'short' : 'bald');
-  if (st === 'bald') { pt.r(hx, hy + 1, 2, 3, hair === 'black' ? 'black' : 'lgray'); return; }
-  pt.r(hx, hy - 1, hs, 2, hair); pt.r(hx, hy, 2, 4, hair);
-  if (st === 'long') { pt.r(hx - 1, hy, 3, hs + 5, hair); pt.r(hx + 1, hy - 1, hs - 1, 1, hair); }
-  if (st === 'bun') { pt.e(hx, hy - 1, 2.5, 2.5, hair); }
-  if (st === 'pony') { pt.r(hx - 2, hy + 1, 2, 2, hair); pt.r(hx - 3, hy + 2, 2, 5, hair); }
-  if (st === 'curly') { for (let i = 0; i < hs + 2; i += 2) pt.e(hx - 1 + i, hy - 1, 1.6, 1.6, hair); pt.e(hx, hy + 3, 2, 3, hair); }
-  if (st === 'mohawk') { pt.r(hx + 1, hy - 4, hs - 3, 4, o.hairC || 'pink'); }
-  if (st === 'comb') { pt.r(hx, hy - 1, hs + 1, 2, hair); pt.p(hx + hs, hy + 1, hair); }
-}
-function hatDraw(pt, o, hx, hy, hs, hair) {
-  const c = o.hatC || 'dgray';
-  switch (o.hat) {
-    case 'helmet': pt.e(hx + hs / 2, hy + 1, hs / 2 + 1.5, 3.5, c); pt.r(hx - 1, hy + 1, hs + 3, 2, c); pt.r(hx + hs - 2, hy + 2, 4, 3, 'lgray'); pt.p(hx + hs + 1, hy + 2, 'white'); break;
-    case 'bike': pt.e(hx + hs / 2, hy, hs / 2 + 1.5, 3, c); pt.r(hx, hy, 2, 1, 'black'); pt.r(hx + 3, hy - 2, 1, 2, 'black'); break;
-    case 'cap': pt.r(hx, hy - 2, hs, 3, c); pt.r(hx + hs - 1, hy, 4, 1, c); pt.p(hx + 3, hy - 2, LIGHTN(c)); break;
-    case 'beret': pt.e(hx + hs / 2, hy - 1, hs / 2 + 2, 2.5, c); pt.p(hx + hs / 2, hy - 4, c); for (let i = 0; i < hs + 2; i += 2) pt.p(hx - 1 + i, hy - 2, LIGHTN(c)); break;
-    case 'foil': pt.poly([[hx - 1, hy + 1], [hx + hs + 1, hy + 1], [hx + hs / 2 + 1, hy - 6]], 'lgray'); pt.p(hx + 2, hy - 1, 'white'); pt.p(hx + 4, hy - 3, 'white'); pt.p(hx + 5, hy, 'gray'); pt.p(hx + hs / 2 + 1, hy - 7, 'white'); break;
-    case 'fire': pt.e(hx + hs / 2, hy, hs / 2 + 1, 3, c); pt.r(hx - 2, hy + 1, hs + 5, 2, c); pt.r(hx + hs / 2, hy - 3, 1, 3, 'amber'); pt.r(hx + 1, hy - 1, 2, 1, 'yellow'); break;
-    case 'beanie': pt.e(hx + hs / 2, hy - 1, hs / 2 + 1, 3.5, c); pt.r(hx - 1, hy + 1, hs + 2, 2, LIGHTN(c)); pt.e(hx + hs / 2, hy - 5, 1.5, 1.5, 'white'); break;
-    case 'hood': pt.e(hx + hs / 2 - 1, hy + 1, hs / 2 + 1.5, 4.5, c); pt.r(hx - 2, hy + 1, 3, 7, c); pt.r(hx + 2, hy + 2, hs - 1, hs - 3, o.skin || 'skin'); pt.p(hx + hs - 2, hy + 3, 'black'); break;
-    case 'headband': pt.r(hx, hy + 1, hs + 1, 2, c); pt.r(hx - 3, hy + 2, 3, 1, c); break;
-    case 'beret_mil': pt.e(hx + hs / 2, hy - 1, hs / 2 + 1.5, 2, c); break;
-    case 'hussar': pt.e(hx + hs / 2, hy, hs / 2 + 1, 3.5, c); pt.r(hx + hs / 2, hy - 5, 1, 3, 'lgray'); pt.r(hx + hs - 1, hy + 1, 1, 5, c); break;
-  }
-}
 // przedmiot w dłoni (x,y = pozycja dłoni)
 function item(pt, it, x, y, o, B) {
   const c = o.itemC;
@@ -271,7 +327,7 @@ function item(pt, it, x, y, o, B) {
       break;
     case 'flyers': pt.r(x, y - 3, 6, 7, 'white'); pt.r(x + 1, y - 1, 4, 1, 'orange'); pt.r(x + 1, y + 1, 3, 1, 'gray'); pt.poly([[x + 8, y - 10], [x + 13, y - 11], [x + 12, y - 6], [x + 7, y - 6]], 'white'); pt.p(x + 9, y - 8, 'red'); break;
     case 'banner': pt.l(x, y + 16, x, y - 6, 'brown', 2); pt.r(x + 1, y - 6, 13, 9, 'white'); pt.r(x + 2, y - 4, 11, 2, c || 'red'); pt.r(x + 2, y - 1, 8, 1, 'black'); pt.r(x + 2, y + 1, 10, 1, 'black'); break;
-    case 'sign': pt.l(x, y + 14, x, y - 4, 'brown', 2); pt.r(x - 5, y - 13, 12, 9, 'sand'); pt.r(x - 4, y - 11, 10, 1, c || 'red'); pt.r(x - 4, y - 8, 7, 1, 'black'); break;
+    case 'sign': pt.l(x, y + 14, x, y - 4, 'brown', 2); pt.r(x - 2, y - 13, 12, 9, 'sand'); pt.r(x - 1, y - 11, 10, 1, c || 'red'); pt.r(x - 1, y - 8, 7, 1, 'black'); break;
     case 'pen': pt.l(x - 1, y + 3, x + 8, y - 8, 'red', 2); pt.p(x + 9, y - 9, 'black'); pt.l(x - 1, y + 3, x + 1, y + 1, 'white', 2); break;
     case 'oil': pt.r(x, y - 4, 4, 8, 'dbrown'); pt.r(x, y - 1, 4, 3, 'sand'); pt.r(x + 1, y - 7, 2, 3, 'black'); pt.e(x + 2, y - 8, 1.2, 1.2, 'amber'); pt.r(x + 5, y + 1, 3, 5, 'green2'); break;
     case 'phone': pt.r(x, y - 6, 5, 8, 'black'); pt.r(x + 1, y - 5, 3, 5, 'cyan'); pt.p(x + 2, y - 4, 'red'); pt.p(x + 2, y - 2, 'white'); break;
@@ -428,7 +484,7 @@ function animal(pt, o) {
 }
 
 export function unitSprite(u, flip = false, S = 1) {
-  const base = make('u' + u.id, 32, 32, pt => {
+  const base = makeHD('u' + u.id, 32, 32, pt => {
     let s = u.spr;
     if (u.upg) s = s.k === 'h' ? { ...s, cape: s.cape || 'amber', badge: 'yellow' } : s.k === 'v' ? { ...s, c2: 'amber' } : s; // wersja 2.0: złote akcenty
     if (s.k === 'h') human(pt, s); else if (s.k === 'v') vehicle(pt, s); else if (s.k === 'a') animal(pt, s); else tower(pt);
@@ -439,12 +495,13 @@ export function unitSprite(u, flip = false, S = 1) {
 const HERO_MOUNT = { kod: 'moto', euro: 'scooter', front: 'horse', fem: 'bike' };
 export function heroMapSprite(f, color, lid = 0, S = 2) {
   const L = f.leaders?.[lid] || f.leader;
-  return make('hm' + f.id + lid + color, 32, 32, pt => {
+  return makeHD('hm' + f.id + lid + color, 32, 32, pt => {
     human(pt, { ...L.spr, mount: L.spr.mount || HERO_MOUNT[f.id], mountC: L.spr.mountC || (f.color === P.yellow ? 'amber' : NAMES.find(n => P[n] === f.color)) });
     pt.l(3, 30, 3, 2, 'brown'); pt.poly([[4, 2], [12, 4], [4, 8]], color); pt.p(5, 4, 'white');
   }, { S });
 }
-export function heroPortrait(f, lid = 0, S = 2) { const L = f.leaders?.[lid] || f.leader; return make('hp' + f.id + lid, 32, 32, pt => human(pt, L.spr), { S }); }
+// portret: popiersie (głowa i ramiona w zbliżeniu), bez przedmiotu w dłoni
+export function heroPortrait(f, lid = 0, S = 2) { const L = f.leaders?.[lid] || f.leader; return makeHD('hp' + f.id + lid, 32, 32, pt => { pt.x.translate(16, 18); pt.x.scale(1.6, 1.6); pt.x.translate(-16.5, -13.5); human(pt, { ...L.spr, mount: null, item: null, pose: 'down', shield: null, cane: null }); }, { S }); }
 
 // ---------- miasta (64×64) ----------
 function drawTown(pt, f, color) {
@@ -614,11 +671,15 @@ export function renderTerrain(tiles, MW, MH, seed = 1, S = 2) {
   // trawa: łaty jaśniejszej i ciemniejszej zieleni
   x.fillStyle = '#4c9a45'; x.fillRect(0, 0, W, H);
   x.filter = `blur(${10 * S}px)`;
-  for (let i = 0; i < MW * MH / 2; i++) { x.fillStyle = rnd() < 0.5 ? '#5fb24c' : '#3c8346'; x.beginPath(); x.arc(rnd() * W, rnd() * H, 10 + rnd() * 26, 0, 7); x.fill(); }
+  // filtr rozmycia liczy się przy każdym rysowaniu osobno — kształty jednego koloru idą jedną ścieżką (start gry: z ~20 s do ułamka sekundy)
+  const light = new Path2D(), dark = new Path2D();
+  for (let i = 0; i < MW * MH / 2; i++) { const pth = rnd() < 0.5 ? light : dark, X = rnd() * W, Y = rnd() * H, R = 10 + rnd() * 26; pth.moveTo(X + R, Y); pth.arc(X, Y, R, 0, 7); }
+  x.fillStyle = '#5fb24c'; x.fill(light); x.fillStyle = '#3c8346'; x.fill(dark);
   // piasek, potem woda z piaszczystym brzegiem, droga
   const layer = (type, color, grow, blur) => {
-    x.filter = `blur(${blur * S}px)`; x.fillStyle = color;
-    for (let i = 0; i < MW * MH; i++) if (tile(i) === type) { const tx = i % MW, ty = (i / MW) | 0; x.fillRect(tx * TS - grow, ty * TS - grow, TS + 2 * grow, TS + 2 * grow); }
+    x.filter = `blur(${blur * S}px)`; x.fillStyle = color; const pth = new Path2D();
+    for (let i = 0; i < MW * MH; i++) if (tile(i) === type) { const tx = i % MW, ty = (i / MW) | 0; pth.rect(tx * TS - grow, ty * TS - grow, TS + 2 * grow, TS + 2 * grow); }
+    x.fill(pth);
   };
   layer(5, '#d9b57a', 4, 6);
   layer(2, '#c9a86e', 6, 5);
@@ -627,16 +688,14 @@ export function renderTerrain(tiles, MW, MH, seed = 1, S = 2) {
   x.filter = 'none';
   // drogi: linie między sąsiednimi polami drogi
   x.lineCap = 'round'; x.strokeStyle = '#9a6a45'; x.lineWidth = 16; x.filter = `blur(${2 * S}px)`;
+  const road = new Path2D(), knots = new Path2D(), inner = new Path2D();
   for (let i = 0; i < MW * MH; i++) if (tile(i) === 1) {
     const tx = i % MW, ty = (i / MW) | 0;
-    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { const nx = tx + dx, ny = ty + dy; if (nx < MW && ny >= 0 && ny < MH && tiles[ny * MW + nx] === 1) { x.beginPath(); x.moveTo(tx * TS + 16, ty * TS + 16); x.lineTo(nx * TS + 16, ny * TS + 16); x.stroke(); } }
-    x.beginPath(); x.arc(tx * TS + 16, ty * TS + 16, 8, 0, 7); x.fillStyle = '#9a6a45'; x.fill();
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { const nx = tx + dx, ny = ty + dy; if (nx < MW && ny >= 0 && ny < MH && tiles[ny * MW + nx] === 1) { road.moveTo(tx * TS + 16, ty * TS + 16); road.lineTo(nx * TS + 16, ny * TS + 16); if (dx + dy === 1 && dx * dy === 0) { inner.moveTo(tx * TS + 16, ty * TS + 16); inner.lineTo(nx * TS + 16, ny * TS + 16); } } }
+    knots.moveTo(tx * TS + 24, ty * TS + 16); knots.arc(tx * TS + 16, ty * TS + 16, 8, 0, 7);
   }
-  x.strokeStyle = '#b8845a'; x.lineWidth = 6;
-  for (let i = 0; i < MW * MH; i++) if (tile(i) === 1) {
-    const tx = i % MW, ty = (i / MW) | 0;
-    for (const [dx, dy] of [[1, 0], [0, 1]]) { const nx = tx + dx, ny = ty + dy; if (nx < MW && ny < MH && tiles[ny * MW + nx] === 1) { x.beginPath(); x.moveTo(tx * TS + 16, ty * TS + 16); x.lineTo(nx * TS + 16, ny * TS + 16); x.stroke(); } }
-  }
+  x.stroke(road); x.fillStyle = '#9a6a45'; x.fill(knots);
+  x.strokeStyle = '#b8845a'; x.lineWidth = 6; x.stroke(inner);
   x.filter = 'none';
   // faktura: drobny szum jasności
   const img = x.getImageData(0, 0, W * S, H * S), d = img.data;

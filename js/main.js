@@ -11,7 +11,7 @@ const $ = s => document.querySelector(s);
 const px = $('#px'), fx = $('#fx'), pc = px.getContext('2d'), fc = fx.getContext('2d');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const T = TS;
-let RES = 2; const TOP = 16, SIDE = 10; // RES: piksele płótna na piksel logiczny (32 na pole), dobierane do ekranu; TOP: margines nad polem bitwy na wysokie jednostki
+let RES = 2; const TOP = 30, SIDE = 10; // RES: piksele płótna na piksel logiczny (32 na pole), dobierane do ekranu; TOP: margines nad polem bitwy na wysokie jednostki
 // heks (x,y) → pozycja „pudełka” 32×32 jednostki w jednostkach pola (×T = piksele logiczne)
 const vis = (x, y) => ({ x: x + (y & 1) * 0.5, y: (y * HEX.ry + 2) / T });
 // pozycja rysowania oddziału: duży stoi między głową a ogonem
@@ -1086,8 +1086,9 @@ function burst(p, n, colors, vy0 = -1) {
 function b_sync() { for (const s of BT.b.stacks) BT.pos[s.id] = svis(s); dirty = true; }
 function floatAt(id, txt, color) { const p = BT.pos[id]; if (p) float((p.x + 0.5) * T, (p.y + 0.2) * T, txt, color); }
 
-const UK = 1.5; let US = 3; // jednostki w bitwie: sprite 3× rysowany 1,5× większy od pola (jak w Heroes wystają ponad pole)
-const unitAt = (img, x, y) => blit(pc, img, x - 8, y - 16, UK);
+const UK = 2; let US = 4; // jednostki w bitwie: sprite rysowany 2× większy od pola (jak w Heroes wystają ponad pole); całkowita skala = czyste piksele
+const UX = 17.5 - 16.5 * UK, UY = 35 - 33 * UK; // środek sprite'a nad środkiem heksu, stopy przy dolnej krawędzi
+const unitAt = (img, x, y) => blit(pc, img, x + UX, y + UY, UK);
 function drawBattle() {
   const b = BT.b, s = b.active;
   US = RES * UK; pc.setTransform(RES, 0, 0, RES, RES * SIDE, RES * TOP); pc.imageSmoothingEnabled = false;
@@ -1126,8 +1127,7 @@ function drawBattle() {
     pc.lineWidth = st === s ? 2 : 1.5; pc.strokeStyle = st === s ? PAL.yellow : fl ? PAL.red : PAL.cyan; pc.stroke();
     const shake = now - (BT.hits[st.id] || 0) < 160 ? 2 : 0;
     const img = shake ? hitSprite(st.u, fl, US) : unitSprite(st.u, fl, US), jx = (shake && (now >> 5) % 2 ? 1 : -1) * shake / 2;
-    if (st.u.sp.big) { const w = img.width / (img.S || 1) * UK, h = img.height / (img.S || 1) * UK; blit(pc, img, x - 8 + w / 2 - w * 0.7 + jx, y - 16 + h - h * 1.4 + (st === s ? bob : 0), UK * 1.4); } // duży: 1,4× większy, stoi na dwóch polach
-    else unitAt(img, x + jx, y + (st === s ? bob : 0));
+    unitAt(img, x + jx, y + (st === s ? bob : 0)); // pojazdy (2 pola) w tej skali mają już szerokość dwóch heksów
   }
   if (s || Object.keys(BT.hits).length) dirty = true;
   if (BT.shot) { const sp = projectileSprite(BT.shot.uid, RES), w = sp.width / sp.S, h = sp.height / sp.S; blit(pc, sp, BT.shot.x * T + 16 - w * 0.75, BT.shot.y * T + 8 - h * 0.75, 1.5); if (Math.random() < 0.6) BT.parts.push({ x: BT.shot.x * T + 16, y: BT.shot.y * T + 8, vx: 0, vy: 0, c: PAL.lgray, t: 12 }); }
