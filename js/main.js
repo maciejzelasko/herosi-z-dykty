@@ -420,14 +420,17 @@ function drawMap() {
   for (const [hx, hy] of G.holes || []) { pc.fillStyle = '#3e2731'; pc.beginPath(); pc.ellipse(hx * T - cx + 16, hy * T - cy + 22, 9, 4, 0, 0, 7); pc.fill(); } // wykopane dziury
   if (plan && sel) plan.path.forEach((st, i) => {
     const last = i === plan.path.length - 1, x = st.x * T - cx + 16, y = st.y * T - cy + 16, c = (plan.costs?.[i] ?? i) <= sel.mp ? PAL.green : PAL.red;
-    pc.fillStyle = PAL.black; pc.fillRect(x - (last ? 4 : 3), y - (last ? 4 : 3), last ? 8 : 6, last ? 8 : 6);
-    pc.fillStyle = c; pc.fillRect(x - (last ? 3 : 2), y - (last ? 3 : 2), last ? 6 : 4, last ? 6 : 4);
+    if (last) { pc.fillStyle = PAL.black; pc.fillRect(x - 4, y - 4, 8, 8); pc.fillStyle = c; pc.fillRect(x - 3, y - 3, 6, 6); return; }
+    const nx = plan.path[i + 1]; pc.save(); pc.translate(x, y); pc.rotate(Math.atan2(nx.y - st.y, nx.x - st.x)); pc.lineCap = pc.lineJoin = 'round'; // strzałka w stronę następnego kroku
+    for (const [col, w] of [[PAL.black, 4], [c, 2]]) { pc.strokeStyle = col; pc.lineWidth = w; pc.beginPath(); pc.moveTo(-3, -4); pc.lineTo(2, 0); pc.lineTo(-3, 4); pc.stroke(); }
+    pc.restore();
   });
   // obiekty, miasta i bohaterowie w kolejności od góry (głębia)
   const items = [];
   const seen = (x, y) => !G.fog || G.fog[y * MW + x];
   for (const o of G.objects) if (seen(o.x, o.y)) items.push([o.y, () => {
-    if (o.type === 'monster') { const wet = G.tiles[o.y * MW + o.x] === 2; if (!wet) blit(pc, shadowSprite(RES), o.x * T - cx + 3, o.y * T - cy + 25); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], true, RES), o.x * T - cx - 1, o.y * T - cy - 3 - (wet ? 6 : 0)); if (wet) blit(pc, objSprite('hull', null, RES), o.x * T - cx - 1, o.y * T - cy - 1); return; } // piraci w łodzi
+    if (o.type === 'monster') { const wet = G.tiles[o.y * MW + o.x] === 2; if (!wet) blit(pc, shadowSprite(RES), o.x * T - cx + 3, o.y * T - cy + 25); const fl = !(sel && sel.x > o.x), br = 1 + Math.sin(performance.now() / 600 + o.x * 1.7 + o.y) * 0.035, fx0 = o.x * T - cx + 15, fy0 = o.y * T - cy + 29 - (wet ? 6 : 0); // oddycha i patrzy na wybranego bohatera
+      pc.save(); pc.translate(fx0, fy0); pc.scale(1, br); pc.translate(-fx0, -fy0); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], fl, RES), o.x * T - cx - 1, o.y * T - cy - 3 - (wet ? 6 : 0)); pc.restore(); if (wet) blit(pc, objSprite('hull', null, RES), o.x * T - cx - 1, o.y * T - cy - 1); return; } // piraci w łodzi
     const s = objSprite(o.type === 'mine' ? o.mine : o.type === 'res' ? 'r_' + o.res : o.type === 'site' ? o.site : o.type, (o.type === 'mine' || o.type === 'agency') && o.owner >= 0 ? G.players[o.owner].color : null, RES);
     blit(pc, s, o.x * T - cx - 1, o.y * T - cy - 1);
     const ox = o.x * T - cx - 1, oy = o.y * T - cy - 1, now = performance.now();
@@ -483,6 +486,12 @@ function drawMap() {
   for (const t of G.towns) if (seen(t.x, t.y)) text(t.name, t.x * T - cx, t.y * T - cy + 30, { size: ts, color: G.players[t.owner].color, box: '#181425cc', bold: true });
   for (const o of G.objects) if (o.guard && seen(o.x, o.y)) text(String(o.guard.army[0].count), o.x * T - cx + (o.type === 'monster' ? 26 : 2), o.y * T - cy + 28, { size: ts, box: '#a22633dd', bold: true });
   for (const h of G.heroes) if (h.owner !== 0 && seen(h.x, h.y)) text(h.name, h.x * T - cx + 16, h.y * T - cy - 6, { size: ts * 0.9, color: G.players[h.owner].color, box: '#181425aa' });
+  if (plan?.costs && sel) { const e = plan.path.at(-1), over = plan.costs.at(-1) - sel.mp, days = over <= 0 ? 1 : 1 + Math.ceil(over / Math.max(1, mpFull(G, sel))); // ile dni drogi
+    if (days > 1) text(`${days} dni`, e.x * T - cx + 16, e.y * T - cy + 4, { size: ts * 0.9, color: PAL.white, box: '#a22633dd' }); }
+  if (mouseT && !ptr && !busy) { const th = thingAt(G, mouseT.x, mouseT.y); // podpis tego, co pod kursorem
+    if (th && seen(mouseT.x, mouseT.y) && th.obj !== sel) text(describe(th).split(/[.(:]/)[0].trim(), mouseT.x * T - cx + 16, mouseT.y * T - cy - 4, { size: ts, color: PAL.white, box: '#181425dd' }); }
+  if (dayBanner) { const k = (performance.now() - dayBanner) / 2200; if (k >= 1) dayBanner = 0; else { // napis nowego dnia
+    fc.globalAlpha = Math.min(1, k * 6, (1 - k) * 3); text(`Dzień ${G.day}${(G.day - 1) % 7 === 0 ? ` · tydzień ${Math.ceil(G.day / 7)}` : ''}`, V.lw / 2, V.lh * 0.3 - (1 - k) * 6, { size: Math.max(16, minPx(30)), color: PAL.yellow, bold: true }); fc.globalAlpha = 1; } }
   drawFloats(cx, cy);
   drawMini();
 }
@@ -567,7 +576,7 @@ function renderPanel() {
 }
 
 // wejście: przeciąganie mapy i stuknięcia
-let ptr = null;
+let ptr = null, mouseT = null, dayBanner = 0;
 const localXY = e => { const r = fx.getBoundingClientRect(); return [(e.clientX - r.left) / V.css, (e.clientY - r.top) / V.css]; };
 fx.addEventListener('pointerdown', e => {
   if (e.button === 2) { if (BT?.targeting) { BT.targeting = null; say('Czar anulowany.'); dirty = true; return; } infoAt(e); return; } // prawy przycisk: karta jednostki (jak w Heroes)
@@ -577,12 +586,13 @@ fx.addEventListener('pointerdown', e => {
 });
 fx.addEventListener('pointermove', e => {
   if (screen === 'battle' && BT) { const [lx, ly] = localXY(e), h = hexAt(lx - SIDE, ly - TOP), k = h.n <= 1 && h.x >= 0 && h.y >= 0 && h.x < COLS && h.y < ROWS ? h : null; if (k?.x !== BT.hover?.x || k?.y !== BT.hover?.y) { BT.hover = k; dirty = true; } }
+  if (screen === 'map' && e.pointerType === 'mouse') { const [lx, ly] = localXY(e), x = Math.floor((lx + cam.x) / T), y = Math.floor((ly + cam.y) / T); if (x !== mouseT?.x || y !== mouseT?.y) mouseT = { x, y }; }
   if (!ptr) return;
   const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
   if (Math.abs(dx) + Math.abs(dy) > 8) { ptr.drag = true; clearTimeout(ptr.lp); }
   if (ptr.drag && screen === 'map') { cam.x = ptr.cx - dx / V.css; cam.y = ptr.cy - dy / V.css; clampCam(); dirty = true; }
 });
-fx.addEventListener('pointerleave', () => { if (BT) { BT.hover = null; dirty = true; } });
+fx.addEventListener('pointerleave', () => { mouseT = null; if (BT) { BT.hover = null; dirty = true; } });
 fx.addEventListener('pointerup', e => {
   if (!ptr) return;
   clearTimeout(ptr.lp);
@@ -875,7 +885,7 @@ async function endDay() {
     say(`Tura: ${FMAP[p.fid].name}…`);
     await aiTurn(G, p, (h, from) => { if (!(G.fog?.[h.y * MW + h.x] || G.fog?.[from.y * MW + from.x])) { dirty = true; return; } centerSoft(h); return march(h, from, 110); }); // widoczny marsz rywala (kamera za nim), poza mgłą bez zwłoki
   }
-  if (!G.over) { newDay(G); say(`Dzień ${G.day}.`); saveGame(AUTO); }
+  if (!G.over) { newDay(G); say(`Dzień ${G.day}.`); dayBanner = performance.now(); if (sel && G.heroes.includes(sel)) centerOn(sel); saveGame(AUTO); } // kamera wraca do twojego bohatera
   busy = false; afterAction();
 }
 function gameOver() {
