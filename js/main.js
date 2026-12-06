@@ -405,6 +405,12 @@ function cloudShadow() {
   return cloudC;
 }
 const HV = new WeakMap(); // bohater → pozycja w trakcie marszu i kierunek patrzenia
+// płynny krok między polami: przesuw, podskok, zwrot w stronę ruchu
+function march(h, a, ms) {
+  dirty = true; if (!a || (a.x === h.x && a.y === h.y) || Math.abs(a.x - h.x) > 1 || Math.abs(a.y - h.y) > 1) return; // skok (kapitulacja do miasta) bez przesuwu
+  const b = { x: h.x, y: h.y }, face = b.x < a.x ? true : b.x > a.x ? false : HV.get(h)?.face, t0 = performance.now();
+  return new Promise(res => { const f = () => { const k = Math.min(1, (performance.now() - t0) / ms); HV.set(h, k < 1 ? { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, face, k } : { face }); dirty = true; if (k < 1) requestAnimationFrame(f); else res(); }; f(); });
+}
 function drawMap() {
   pc.setTransform(RES, 0, 0, RES, 0, 0); pc.imageSmoothingEnabled = false;
   pc.fillStyle = PAL.black; pc.fillRect(0, 0, V.lw, V.lh);
@@ -750,14 +756,7 @@ async function mapTap(x, y) {
   if (plan && plan.x === x && plan.y === y) {
     busy = true; renderHud();
     const path = plan.path; plan = null;
-    const h = sel; let last = { x: h.x, y: h.y };
-    await walk(G, h, path, async () => { // płynny marsz między polami: przesuw, krok z podskokiem, zwrot w stronę ruchu
-      const a = last, b = { x: h.x, y: h.y }; last = b; centerSoft(h); renderHud();
-      if (a.x === b.x && a.y === b.y) { dirty = true; return; }
-      const face = b.x < a.x ? true : b.x > a.x ? false : HV.get(h)?.face, t0 = performance.now(), ms = 150;
-      await new Promise(res => { const f = () => { const k = Math.min(1, (performance.now() - t0) / ms); HV.set(h, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, face, k }); dirty = true; if (k < 1) requestAnimationFrame(f); else res(); }; f(); });
-      HV.set(h, { face });
-    });
+    await walk(G, sel, path, (h, from) => { centerSoft(h); renderHud(); return march(h, from, 150); });
     busy = false; afterAction();
     return;
   }
@@ -861,7 +860,7 @@ async function endDay() {
   for (const p of G.players) {
     if (p.human || !p.alive || G.over) continue;
     say(`Tura: ${FMAP[p.fid].name}…`);
-    await aiTurn(G, p, async () => { dirty = true; });
+    await aiTurn(G, p, (h, from) => { if (!(G.fog?.[h.y * MW + h.x] || G.fog?.[from.y * MW + from.x])) { dirty = true; return; } centerSoft(h); return march(h, from, 110); }); // widoczny marsz rywala (kamera za nim), poza mgłą bez zwłoki
   }
   if (!G.over) { newDay(G); say(`Dzień ${G.day}.`); saveGame(AUTO); }
   busy = false; afterAction();

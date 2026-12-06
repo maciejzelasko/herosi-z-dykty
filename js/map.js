@@ -644,12 +644,12 @@ export async function walk(G, h, path, onStep) {
   for (const st of path) {
     const c = stepCost(G, st.x, st.y, h);
     if (h.mp < c || !G.heroes.includes(h) || G.over) return;
-    const th = thingAt(G, st.x, st.y);
+    const th = thingAt(G, st.x, st.y), from = { x: h.x, y: h.y }; // skąd szedł: do animacji kroku
     h.mp -= c;
-    if (h.boat && !th && !isWater(G, st.x, st.y)) { leaveBoat(G, h); h.x = st.x; h.y = st.y; h.mp = 0; if (h.owner === 0) reveal(G); await onStep?.(); return; } // zejście na ląd kończy ruch
-    if (th) { await interact(G, h, th); await onStep?.(); return; }
+    if (h.boat && !th && !isWater(G, st.x, st.y)) { leaveBoat(G, h); h.x = st.x; h.y = st.y; h.mp = 0; if (h.owner === 0) reveal(G); await onStep?.(h, from); return; } // zejście na ląd kończy ruch
+    if (th) { await interact(G, h, th); await onStep?.(h, from); return; }
     h.x = st.x; h.y = st.y; if (h.owner === 0) reveal(G);
-    await onStep?.();
+    await onStep?.(h, from);
   }
 }
 
