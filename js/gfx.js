@@ -589,11 +589,25 @@ export function obstacleSprite(v, S = 2) {
 }
 
 // ---------- obiekty mapy ----------
+// bryły budynków w rzucie 3/4: [x, y, szer., wys. frontu, ściana, dach] — dach: [szczyt x, szczyt y, okap y, kolor] albo 'flat'
+const BOX = {
+  kiosk: [4, 10, 24, 18, 'blue', [16, 3, 11, 'red']], agency: [3, 9, 26, 19, 'sand', [16, 2, 10, 'dbrown']], quest: [6, 12, 20, 16, 'tan', [16, 5, 13, 'rust']],
+  bank: [4, 10, 24, 18, 'lgray', [16, 3, 11, 'dgray']], kurs: [4, 12, 24, 16, 'rust', [16, 5, 13, 'dred']], dotacje: [4, 12, 24, 16, 'white', [16, 4, 13, 'dblue']],
+  metro: [6, 14, 20, 16, 'dgray', [16, 10, 15, 'gray']], stocznia: [3, 14, 15, 14, 'slate', [10, 9, 15, 'dgray']], zappka: [2, 7, 28, 21, 'lgray', 'flat'],
+  areszt: [4, 8, 24, 20, 'gray', 'flat'], trolle: [2, 8, 28, 20, 'dgray', 'flat'], betoniarnia: [18, 4, 6, 26, 'gray', 'flat'], sondaz: [4, 10, 24, 18, 'gray', 'flat'],
+};
 export function objSprite(type, color, S = 2) {
-  return make('o' + type + (color || ''), 32, 32, pt => {
+  return make('o' + type + (color || ''), 36, 32, pt => {
     const { r, e, l, p, poly } = pt;
-    const wet = type === 'boat' || type === 'hull' || type === 'flotsam';
-    if (wet) { e(16, 27, 14, 3, 'dblue'); l(5, 28, 10, 28, 'cyan'); l(21, 29, 27, 29, 'cyan'); } else e(16, 28, 13, 3, 'dgreen');
+    const wet = type === 'boat' || type === 'hull' || type === 'flotsam', bx = BOX[type];
+    if (wet) { e(16, 27, 14, 3, 'dblue'); l(5, 28, 10, 28, 'cyan'); l(21, 29, 27, 29, 'cyan'); } else { e(18, 28.5, bx ? 16 : 13, 3.5, 'ddgreen'); e(16, 28, bx ? 13 : 11, 2.5, 'dgreen'); } // cień padający w prawo
+    if (bx) { // boczna ściana i tył dachu (światło z lewej), cokół z chodnikiem
+      const [x, y, w, h, wall, roof] = bx, R = x + w, D = 4, U = 2.5;
+      r(x - 1, y + h - 1, w + D + 1, 2.5, 'gray'); r(x - 1, y + h - 1, w + 1, 1, 'lgray');
+      poly([[R, y], [R + D, y - U], [R + D, y + h - U], [R, y + h]], DARKN(wall));
+      if (roof === 'flat') poly([[x, y], [x + D, y - U], [R + D, y - U], [R, y]], LIGHTN(wall));
+      else { const [ax, ay, ey, rc] = roof; poly([[ax, ay], [ax + D, ay - U], [R + 2 + D, ey - U], [R + 2, ey]], DARKN(rc)); }
+    }
     if (type === 'boat' || type === 'hull') { // łódź z żaglem; „hull” to sam kadłub rysowany przed bohaterem
       if (type === 'boat') { l(15, 3, 15, 21, 'dbrown'); poly([[16, 4], [16, 19], [27, 19]], 'white'); poly([[14, 6], [14, 19], [6, 19]], 'lgray'); r(15, 1, 5, 3, 'red'); }
       poly([[2, 20], [30, 20], [26, 27], [6, 27]], 'dbrown'); r(3, 20, 26, 2, 'brown'); r(8, 23, 16, 1, 'amber');

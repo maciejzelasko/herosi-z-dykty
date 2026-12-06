@@ -422,6 +422,10 @@ function drawMap() {
     if (o.type === 'monster') { const wet = G.tiles[o.y * MW + o.x] === 2; if (!wet) blit(pc, shadowSprite(RES), o.x * T - cx + 3, o.y * T - cy + 25); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], true, RES), o.x * T - cx - 1, o.y * T - cy - 3 - (wet ? 6 : 0)); if (wet) blit(pc, objSprite('hull', null, RES), o.x * T - cx - 1, o.y * T - cy - 1); return; } // piraci w łodzi
     const s = objSprite(o.type === 'mine' ? o.mine : o.type === 'res' ? 'r_' + o.res : o.type === 'site' ? o.site : o.type, (o.type === 'mine' || o.type === 'agency') && o.owner >= 0 ? G.players[o.owner].color : null, RES);
     blit(pc, s, o.x * T - cx - 1, o.y * T - cy - 1);
+    if (o.type === 'res' || o.type === 'chest' || o.type === 'art') { // skarby migoczą
+      const v = hash(o.x, o.y), ph = (performance.now() / 1100 + (v % 1000) / 1000) % 1;
+      if (ph < 0.25) { const a = Math.sin(ph / 0.25 * Math.PI), px = o.x * T - cx + 6 + v % 20, py = o.y * T - cy + 8 + (v >> 4) % 14; pc.globalAlpha = a; pc.fillStyle = PAL.white; pc.fillRect(px - 1.5 * a, py, 3 * a + 1, 1); pc.fillRect(px, py - 1.5 * a, 1, 3 * a + 1); pc.globalAlpha = 1; }
+    }
     if (o.guard) { blit(pc, shadowSprite(RES), o.x * T - cx - 10, o.y * T - cy + 24); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], true, RES), o.x * T - cx - 12, o.y * T - cy - 4); }
   }]);
   for (const t of G.towns) if (seen(t.x, t.y)) items.push([t.y, () => blit(pc, townSprite(FMAP[t.fid], G.players[t.owner].color, RES), (t.x - 1) * T - cx - 1, (t.y - 1) * T - cy - 1 - 12)]);
