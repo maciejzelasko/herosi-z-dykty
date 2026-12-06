@@ -404,6 +404,7 @@ function cloudShadow() {
   for (const [a, b, rx, ry] of [[80, 80, 55, 35], [130, 65, 60, 40], [170, 85, 45, 30], [110, 95, 70, 28]]) { x.beginPath(); x.ellipse(a, b, rx, ry, 0, 0, 7); x.fill(); }
   return cloudC;
 }
+const HV = new WeakMap(); // bohater → pozycja w trakcie marszu i kierunek patrzenia
 function drawMap() {
   pc.setTransform(RES, 0, 0, RES, 0, 0); pc.imageSmoothingEnabled = false;
   pc.fillStyle = PAL.black; pc.fillRect(0, 0, V.lw, V.lh);
@@ -430,11 +431,17 @@ function drawMap() {
   }]);
   for (const t of G.towns) if (seen(t.x, t.y)) items.push([t.y, () => blit(pc, townSprite(FMAP[t.fid], G.players[t.owner].color, RES), (t.x - 1) * T - cx - 1, (t.y - 1) * T - cy - 1 - 12)]);
   const bob = Math.round(Math.sin(performance.now() / 220) * RES) / RES;
-  for (const h of G.heroes) if (seen(h.x, h.y)) items.push([h.y + 0.5, () => {
-    if (!h.boat) blit(pc, shadowSprite(RES), h.x * T - cx + 3, h.y * T - cy + 26);
-    blit(pc, heroMapSprite(FMAP[h.fid], G.players[h.owner].color, h.lid || 0, RES), h.x * T - cx - 1, h.y * T - cy - 3 - (h.boat ? 6 : 0) + (h === sel ? bob : 0));
-    if (h.boat) blit(pc, objSprite('hull', null, RES), h.x * T - cx - 1, h.y * T - cy - 1); // kadłub przed bohaterem: siedzi w łodzi
-  }]);
+  for (const h of G.heroes) if (seen(h.x, h.y)) { const v = HV.get(h) || {}, hx = v.x ?? h.x, hy = v.y ?? h.y; items.push([hy + 0.5, () => {
+    const px = hx * T - cx, py = hy * T - cy, col = G.players[h.owner].color, mv = v.k != null, hop = mv ? Math.abs(Math.sin(v.k * Math.PI)) * 2.5 : 0;
+    if (!h.boat) {
+      blit(pc, shadowSprite(RES), px + 3, py + 26);
+      pc.beginPath(); pc.ellipse(px + 16, py + 28.5, 11, 3.5, 0, 0, 7); pc.fillStyle = col + '44'; pc.fill(); pc.lineWidth = h === sel ? 1.5 : 1; pc.strokeStyle = h === sel ? PAL.yellow : col; pc.stroke(); // podstawka w kolorze gracza
+    }
+    pc.save(); const ax = px + 16, ay = py + 29; pc.translate(ax, ay); if (mv) pc.rotate(Math.sin(v.k * Math.PI * 2) * 0.06); if (v.face) pc.scale(-1, 1); pc.translate(-ax, -ay);
+    blit(pc, heroMapSprite(FMAP[h.fid], col, h.lid || 0, RES), px - 1, py - 3 - (h.boat ? 6 : 0) - hop + (h === sel && !mv ? bob : 0));
+    if (h.boat) blit(pc, objSprite('hull', null, RES), px - 1, py - 1); // kadłub przed bohaterem: siedzi w łodzi
+    pc.restore();
+  }]); }
   items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
   if (sel) dirty = true; // podskakujący bohater
   const now = performance.now(), x0 = Math.max(0, Math.floor(cx / T)), x1 = Math.min(MW - 1, Math.floor((cx + V.lw) / T)), y0 = Math.max(0, Math.floor(cy / T)), y1 = Math.min(MH - 1, Math.floor((cy + V.lh) / T));
@@ -743,7 +750,14 @@ async function mapTap(x, y) {
   if (plan && plan.x === x && plan.y === y) {
     busy = true; renderHud();
     const path = plan.path; plan = null;
-    await walk(G, sel, path, async () => { centerSoft(sel); renderHud(); dirty = true; await sleep(70); });
+    const h = sel; let last = { x: h.x, y: h.y };
+    await walk(G, h, path, async () => { // płynny marsz między polami: przesuw, krok z podskokiem, zwrot w stronę ruchu
+      const a = last, b = { x: h.x, y: h.y }; last = b; centerSoft(h); renderHud();
+      if (a.x === b.x && a.y === b.y) { dirty = true; return; }
+      const face = b.x < a.x ? true : b.x > a.x ? false : HV.get(h)?.face, t0 = performance.now(), ms = 150;
+      await new Promise(res => { const f = () => { const k = Math.min(1, (performance.now() - t0) / ms); HV.set(h, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, face, k }); dirty = true; if (k < 1) requestAnimationFrame(f); else res(); }; f(); });
+      HV.set(h, { face });
+    });
     busy = false; afterAction();
     return;
   }

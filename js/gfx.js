@@ -498,7 +498,7 @@ export function heroMapSprite(f, color, lid = 0, S = 2) {
   const L = f.leaders?.[lid] || f.leader;
   return makeHD('hm' + f.id + lid + color, 32, 32, pt => {
     human(pt, { ...L.spr, mount: L.spr.mount || HERO_MOUNT[f.id], mountC: L.spr.mountC || (f.color === P.yellow ? 'amber' : NAMES.find(n => P[n] === f.color)) });
-    pt.l(3, 30, 3, 2, 'brown'); pt.poly([[4, 2], [12, 4], [4, 8]], color); pt.p(5, 4, 'white');
+    pt.l(3, 30, 3, 0, 'dbrown'); pt.p(3, 0, 'amber'); pt.poly([[4, 1], [14, 1], [11.5, 4.5], [14, 8], [4, 8]], color); pt.r(4, 1, 8, 1, LIGHTN(NAMES.find(n => P[n] === color) || 'white')); pt.r(6, 3.5, 3, 2, 'white'); // chorągiew w kolorze gracza
   }, { S });
 }
 // portret: popiersie (głowa i ramiona w zbliżeniu), bez przedmiotu w dłoni
