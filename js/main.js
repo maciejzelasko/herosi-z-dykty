@@ -27,6 +27,7 @@ const floats = []; // latające liczby {x,y,text,color,t0}
 function layout() {
   music(screen === 'battle' ? 'battle' : screen === 'map' ? 'map' : null);
   const r = $('#view').getBoundingClientRect(), dpr = V.dpr = Math.min(3, window.devicePixelRatio || 1);
+  if (screen !== 'battle') $('#view').style.background = '';
   if (screen === 'battle') {
     V.lw = (COLS + 0.5) * T + 2 * SIDE; V.lh = (ROWS - 1) * HEX.ry + 2 * HEX.hh + TOP;
     const s = Math.min(r.width * dpr / V.lw, r.height * dpr / V.lh), f = Math.floor(s * RES) / RES;
@@ -429,6 +430,17 @@ function drawMap() {
     if (o.type === 'monster') { const wet = G.tiles[o.y * MW + o.x] === 2; if (!wet) blit(pc, shadowSprite(RES), o.x * T - cx + 3, o.y * T - cy + 25); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], true, RES), o.x * T - cx - 1, o.y * T - cy - 3 - (wet ? 6 : 0)); if (wet) blit(pc, objSprite('hull', null, RES), o.x * T - cx - 1, o.y * T - cy - 1); return; } // piraci w łodzi
     const s = objSprite(o.type === 'mine' ? o.mine : o.type === 'res' ? 'r_' + o.res : o.type === 'site' ? o.site : o.type, (o.type === 'mine' || o.type === 'agency') && o.owner >= 0 ? G.players[o.owner].color : null, RES);
     blit(pc, s, o.x * T - cx - 1, o.y * T - cy - 1);
+    const ox = o.x * T - cx - 1, oy = o.y * T - cy - 1, now = performance.now();
+    if (o.site === 'mlyn') { // śmigła wiatraka: cień i obrys, potem białe łopaty
+      const a0 = now / 900, hx = ox + 16, hy = oy + 9;
+      for (const [col, lw] of [[PAL.black, 3.2], [PAL.white, 1.8]]) { pc.strokeStyle = col; pc.lineWidth = lw; pc.beginPath(); for (let k = 0; k < 4; k++) { const a = a0 + k * Math.PI / 2; pc.moveTo(hx, hy); pc.lineTo(hx + Math.cos(a) * 12, hy + Math.sin(a) * 12); } pc.stroke(); }
+      pc.fillStyle = PAL.dgray; pc.fillRect(hx - 1, hy - 1, 2, 2);
+    }
+    const smoke = o.mine === 'betoniarnia' ? [21, 0] : o.mine === 'trolle' ? [16, 0] : o.site === 'grill' ? [16, 6] : null;
+    if (smoke) for (let k = 0; k < 3; k++) { // dym z komina: kłęby rosną, bledną i dryfują z wiatrem
+      const ph = (now / 1800 + k / 3) % 1; pc.globalAlpha = 0.55 * (1 - ph); pc.fillStyle = PAL.lgray;
+      pc.beginPath(); pc.arc(ox + smoke[0] + ph * 6 + Math.sin(now / 400 + k) * 1.2, oy + smoke[1] - ph * 16, 1.5 + ph * 3.5, 0, 7); pc.fill(); pc.globalAlpha = 1;
+    }
     if (o.type === 'res' || o.type === 'chest' || o.type === 'art') { // skarby migoczą
       const v = hash(o.x, o.y), ph = (performance.now() / 1100 + (v % 1000) / 1000) % 1;
       if (ph < 0.25) { const a = Math.sin(ph / 0.25 * Math.PI), px = o.x * T - cx + 6 + v % 20, py = o.y * T - cy + 8 + (v >> 4) % 14; pc.globalAlpha = a; pc.fillStyle = PAL.white; pc.fillRect(px - 1.5 * a, py, 3 * a + 1, 1); pc.fillRect(px, py - 1.5 * a, 1, 3 * a + 1); pc.globalAlpha = 1; }
@@ -443,6 +455,7 @@ function drawMap() {
       blit(pc, shadowSprite(RES), px + 3, py + 26);
       pc.beginPath(); pc.ellipse(px + 16, py + 28.5, 11, 3.5, 0, 0, 7); pc.fillStyle = col + '44'; pc.fill(); pc.lineWidth = h === sel ? 1.5 : 1; pc.strokeStyle = h === sel ? PAL.yellow : col; pc.stroke(); // podstawka w kolorze gracza
     }
+    if (mv && !h.boat) for (let i = 0; i < 2; i++) { const q = (v.k + i * 0.5) % 1, dx = v.face ? 1 : -1; pc.globalAlpha = 0.45 * (1 - q); pc.fillStyle = PAL.tan; pc.beginPath(); pc.arc(px + 16 + dx * (5 + q * 6), py + 28 - q * 3, 1 + q * 2.5, 0, 7); pc.fill(); pc.globalAlpha = 1; } // kurz spod nóg
     pc.save(); const ax = px + 16, ay = py + 29; pc.translate(ax, ay); if (mv) pc.rotate(Math.sin(v.k * Math.PI * 2) * 0.06); if (v.face) pc.scale(-1, 1); pc.translate(-ax, -ay);
     blit(pc, heroMapSprite(FMAP[h.fid], col, h.lid || 0, RES), px - 1, py - 3 - (h.boat ? 6 : 0) - hop + (h === sel && !mv ? bob : 0));
     if (h.boat) blit(pc, objSprite('hull', null, RES), px - 1, py - 1); // kadłub przed bohaterem: siedzi w łodzi
@@ -990,13 +1003,13 @@ function townLife(cv, cx, tv, selR, f) {
     if (!cv.isConnected) { cv._loop = false; return; }
     const { tv, selR } = cv._life, dt = Math.min(0.1, (now - last) / 1000); last = now;
     cx.drawImage(tv.canvas, 0, 0, tv.W, tv.H);
-    cx.globalAlpha = 0.5; cx.fillStyle = tv.night ? '#c0cbdc' : '#ffffff'; // chmury dryfują nad panoramą
+    cx.globalAlpha = 0.55; cx.fillStyle = tv.sky || '#ffffff'; // chmury w kolorze nieba frakcji dryfują nad panoramą
     for (let i = 0; i < 4; i++) { const X = ((now / 1000 * (4 + i * 2) + i * 157) % (tv.W + 120)) - 60, Y = 14 + i * 17; for (let k = 0; k < 4; k++) { cx.beginPath(); cx.ellipse(X + k * 8, Y + (k % 2) * 2, 8 + (k % 3) * 2, 4, 0, 0, 7); cx.fill(); } }
     cx.globalAlpha = 1; cx.fillStyle = PAL.black; // ptaki
     for (let i = 0; i < 3; i++) { const X = ((now / 1000 * (18 + i * 5) + i * 211) % (tv.W + 40)) - 20, Y = 30 + i * 12 + Math.sin(now / 700 + i) * 4, w = Math.sin(now / 120 + i) > 0 ? 1 : 0; cx.fillRect(X - 2, Y - w, 2, 1); cx.fillRect(X, Y, 1, 1); cx.fillRect(X + 1, Y - w, 2, 1); }
     for (const p of walkers) { // przechodnie: głowa, tułów, nogi na zmianę
       p.t += p.v * dt; if (p.t > 1 || p.t < 0) { p.v = -p.v; p.t = Math.max(0, Math.min(1, p.t)); }
-      const [X0, Y0] = bez(tv.street, p.t), s = 0.6 + p.t * 0.6, X = Math.round(X0 + p.off * s), Y = Math.round(Y0), st = Math.floor(now / 160 + p.off) % 2;
+      const [X0, Y0] = bez(tv.street, p.t), s = Math.round((0.6 + p.t * 0.6) * 2) / 2, X = Math.round(X0 + p.off * s), Y = Math.round(Y0), st = Math.floor(now / 160 + p.off) % 2;
       cx.fillStyle = '#18142555'; cx.fillRect(X - 2 * s, Y, 5 * s, 1);
       cx.fillStyle = PAL.navy; cx.fillRect(X - s + (st ? 0 : s), Y - 3 * s, s, 3 * s); cx.fillRect(X + (st ? s : 0), Y - 3 * s, s, 3 * s);
       cx.fillStyle = p.c; cx.fillRect(X - s, Y - 7 * s, 3 * s, 4 * s); cx.fillStyle = PAL.skin; cx.fillRect(X - 0.5 * s, Y - 9.5 * s, 2 * s, 2.5 * s);
@@ -1047,7 +1060,7 @@ async function battleHook(cfg) {
 function interactiveBattle(b, hs, cfg) {
   return new Promise(async resolve => {
     const prev = screen;
-    BT = { b, hs, auto: false, pos: {}, anim: null, wait: null, flash: null, hover: null, bg: null, seed: cfg.seed, terrain: cfg.terrain || 'grass', hits: {}, parts: [], pose: {}, dying: null, hitDir: {} };
+    BT = { b, hs, auto: false, pos: {}, anim: null, wait: null, flash: null, hover: null, bg: null, seed: cfg.seed, terrain: cfg.terrain || 'grass', hits: {}, parts: [], pose: {}, dying: null, hitDir: {}, fx: [] };
     b.stacks.forEach(s => BT.pos[s.id] = svis(s));
     screen = 'battle'; layout(); renderHud();
     const names = cfg.sides.map(s => s.hero?.name || (s.neutral ? 'Niezrzeszeni' : 'Garnizon'));
@@ -1219,7 +1232,7 @@ async function play(ev) {
     else if (e.t === 'stun' || e.t === 'stunned') floatAt(e.id, e.t === 'stun' ? 'traci turę' : e.label || 'STRAJK!', PAL.amber);
     else if (e.t === 'debuff') { floatAt(e.id, e.label || 'atak −3', PAL.salmon); burst(BT.pos[e.id], 6, ['purple', 'salmon']); }
     else if (e.t === 'buff') { floatAt(e.id, e.label, PAL.cyan); burst(BT.pos[e.id], 6, ['cyan', 'white'], -0.6); }
-    else if (e.t === 'spell') { sfx('spell'); say(e.text + '!'); BT.flash = { color: e.side === BT.hs ? 'yellow' : 'red', t0: performance.now(), text: '📖 ' + e.name }; await tween(800, () => {}); BT.flash = null; }
+    else if (e.t === 'spell') { sfx('spell'); say(e.text + '!'); BT.flash = { color: e.side === BT.hs ? 'yellow' : 'red', t0: performance.now(), text: '📖 ' + e.name }; spellFx(e); await tween(900, () => {}); BT.flash = null; }
     else if (e.t === 'morale') { floatAt(e.id, e.label, e.label.startsWith('morale') ? PAL.yellow : PAL.purple); burst(BT.pos[e.id], 8, e.label.startsWith('morale') ? ['yellow', 'white'] : ['purple', 'dgray']); }
     else if (e.t === 'summon') { BT.pos[e.id] = vis(e.x, e.y); floatAt(e.id, `+${e.n} gołębi`, PAL.cyan); burst(BT.pos[e.id], 14, ['white', 'lgray', 'cyan'], -0.8); }
     else if (e.t === 'reinf') { floatAt(e.id, `+${e.n} posiłki`, PAL.green); burst(BT.pos[e.id], 10, ['green', 'yellow'], -0.6); }
@@ -1237,6 +1250,36 @@ async function play(ev) {
   BT.pose = {}; BT.dying = null; BT.hitDir = {};
   b_sync();
 }
+// efekty czarów na celu: każdy czar ma własny motyw (gazety, teczki, plusy, fala hejtu…)
+const SPELL_FX = {
+  fejk: [['rain', 'white']], kompromat: [['rain', 'amber'], ['ring', 'purple']], kontrola: [['rain', 'red'], ['ring', 'red']], oslep: [['beam', 'white'], ['ring', 'white']],
+  immunitet: [['beam', 'yellow'], ['ring', 'yellow']], spin: [['ring', 'cyan'], ['rise', 'cyan']], odnowa: [['beam', 'green'], ['rise', 'green']], blogo: [['beam', 'yellow'], ['rise', 'yellow']],
+  hejt: [['wave', 'red'], ['rise', 'red', '#']], afera: [['rain', 'dgray'], ['ring', 'purple']], dezinfo: [['beam', 'white'], ['ring', 'cyan']], tarcza: [['beam', 'cyan'], ['ring', 'blue']],
+};
+function spellFx(e) {
+  const list = SPELL_FX[e.spell]; if (!list || !BT) return;
+  const ids = e.spell === 'afera' ? alive(BT.b, 1 - e.side).map(q => q.id) : e.target != null ? [e.target] : [];
+  const t0 = performance.now();
+  for (const id of ids) { const p = BT.pos[id]; if (p) for (const [kind, color, glyph] of list) BT.fx.push({ kind, color: PAL[color], glyph, x: p.x, y: p.y, t0, dur: kind === 'wave' ? 700 : 650, seed: id * 7 + kind.length }); }
+}
+function drawSpellFx(now) {
+  for (let i = BT.fx.length - 1; i >= 0; i--) {
+    const f = BT.fx[i], k = (now - f.t0) / f.dur; if (k >= 1) { BT.fx.splice(i, 1); continue; }
+    const cx = f.x * T + 16, fy = f.y * T + 27, top = fy - 40; pc.save();
+    if (f.kind === 'ring' || f.kind === 'wave') { const R = (f.kind === 'wave' ? 10 + k * 46 : 6 + k * 16); pc.globalAlpha = 1 - k; pc.strokeStyle = f.color; pc.lineWidth = f.kind === 'wave' ? 3 : 2; pc.beginPath(); pc.ellipse(cx, fy, R, R * 0.35, 0, 0, 7); pc.stroke(); if (f.kind === 'ring') { pc.beginPath(); pc.ellipse(cx, fy - k * 18, R * 0.8, R * 0.28, 0, 0, 7); pc.stroke(); } }
+    if (f.kind === 'beam') { const a = Math.sin(k * Math.PI), g = pc.createLinearGradient(0, -40, 0, fy); g.addColorStop(0, f.color + '00'); g.addColorStop(1, f.color); pc.globalAlpha = 0.55 * a; pc.fillStyle = g; pc.fillRect(cx - 9 * a, -40, 18 * a, fy + 40); pc.globalAlpha = a; pc.fillStyle = PAL.white; pc.fillRect(cx - 2 * a, -40, 4 * a, fy + 40); }
+    if (f.kind === 'rain') for (let j = 0; j < 9; j++) { // spadające kartki: kołyszą się i lądują na celu
+      const d = ((f.seed * 37 + j * 53) % 100) / 100, kk = Math.min(1, Math.max(0, k * 1.6 - d * 0.6)), X = cx - 14 + ((j * 29 + f.seed) % 28) + Math.sin(kk * 9 + j) * 3, Y = top - 30 + kk * 52;
+      if (kk <= 0) continue; pc.globalAlpha = kk > 0.85 ? (1 - kk) / 0.15 : 1; pc.fillStyle = PAL.black; pc.fillRect(X - 0.5, Y - 0.5, 5, 6); pc.fillStyle = f.color; pc.fillRect(X, Y, 4, 5); pc.fillStyle = f.color === PAL.white ? PAL.gray : PAL.black; pc.fillRect(X + 1, Y + 1, 2, 0.6); pc.fillRect(X + 1, Y + 2.6, 2, 0.6);
+    }
+    if (f.kind === 'rise') for (let j = 0; j < 7; j++) { // unoszące się plusy albo hasztagi
+      const d = j / 7, kk = (k + d) % 1, X = cx - 12 + ((j * 23 + f.seed) % 24), Y = fy - 6 - kk * 34; pc.globalAlpha = Math.sin(kk * Math.PI) * (1 - k * 0.5); pc.fillStyle = f.color;
+      if (f.glyph === '#') { pc.fillRect(X, Y + 1, 5, 1); pc.fillRect(X, Y + 3, 5, 1); pc.fillRect(X + 1, Y, 1, 5); pc.fillRect(X + 3, Y, 1, 5); } else { pc.fillRect(X, Y + 1.5, 4, 1.2); pc.fillRect(X + 1.4, Y, 1.2, 4); }
+    }
+    pc.restore();
+  }
+  if (BT.fx.length) dirty = true;
+}
 // cząsteczki (piksele palety)
 function burst(p, n, colors, vy0 = -1) {
   if (!p || !BT) return;
@@ -1251,7 +1294,11 @@ const unitAt = (img, x, y) => blit(pc, img, x + UX, y + UY, UK);
 function drawBattle() {
   const b = BT.b, s = b.active;
   US = RES * UK; pc.setTransform(RES, 0, 0, RES, RES * SIDE, RES * TOP); pc.imageSmoothingEnabled = false;
-  if (!BT.bg || BT.bg.S !== RES) BT.bg = renderField(COLS, ROWS, BT.seed, RES, TOP, SIDE, BT.terrain);
+  if (!BT.bg || BT.bg.S !== RES) {
+    BT.bg = renderField(COLS, ROWS, BT.seed, RES, TOP, SIDE, BT.terrain);
+    const [a, c] = { forest: ['#2a5a2e', '#22462a'], sand: ['#a88050', '#8a6a44'], water: ['#1e4a6a', '#16384f'], rocky: ['#58664e', '#45503e'], town: ['#4a5670', '#3a4460'] }[BT.terrain] || ['#3d7a3a', '#2f6a3c'];
+    $('#view').style.background = `linear-gradient(#181425 0%, ${a} 46%, ${c} 54%, #181425 100%)`; // pionowy ekran: pas nad i pod polem w kolorach terenu zamiast czerni
+  }
   blit(pc, BT.bg, -SIDE, -TOP);
   if (b.walls?.moat) for (let y = 0; y < ROWS; y++) if (isMoat(b, b.walls.x - 1, y)) { const v = vis(b.walls.x - 1, y); blit(pc, hexMark('dblue', true, RES), v.x * T, v.y * T - 2); } // fosa
   if (BT.deploy) { // obszar taktyki i zaznaczony oddział
@@ -1296,6 +1343,7 @@ function drawBattle() {
     pc.restore();
   }
   if (s || Object.keys(BT.hits).length) dirty = true;
+  drawSpellFx(performance.now());
   if (BT.shot) { const sp = projectileSprite(BT.shot.uid, RES), w = sp.width / sp.S, h = sp.height / sp.S; blit(pc, sp, BT.shot.x * T + 16 - w * 0.75, BT.shot.y * T + 8 - h * 0.75, 1.5); if (Math.random() < 0.6) BT.parts.push({ x: BT.shot.x * T + 16, y: BT.shot.y * T + 8, vx: 0, vy: 0, c: PAL.lgray, t: 12 }); }
   for (let i = BT.parts.length - 1; i >= 0; i--) {
     const q = BT.parts[i]; q.x += q.vx; q.y += q.vy; q.vy += 0.08; q.t--;

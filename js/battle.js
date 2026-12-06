@@ -394,7 +394,7 @@ function castSpell(b, side, id, targetId) {
   const sd = b.sides[side], sp = SPELLN[id], P = spellPower(sd), t = b.stacks.find(q => q.id === targetId && q.count > 0);
   if (sp.target !== 'none' && (!t || (sp.target !== 'any' && (sp.target === 'enemy') !== (t.side !== side)) || (t.side !== side && t.u.sp.immune))) return;
   sd.mana -= sp.cost; sd.castRound = b.round;
-  b.ev.push({ t: 'spell', side, name: sp.name, text: `${sd.hero.name}: ${sp.name}` });
+  b.ev.push({ t: 'spell', side, name: sp.name, text: `${sd.hero.name}: ${sp.name}`, spell: id, target: t?.id });
   const dmgTo = (e, d) => { const before = e.count; setHp(e, hpTotal(e) - d); b.ev.push({ t: 'splash', target: e.id, dmg: d, kills: before - e.count }); if (!e.count) b.ev.push({ t: 'death', id: e.id, text: fmt(pick(MSG.kill, b.rand), { u: e.u.name }) }); };
   switch (id) {
     case 'fejk': dmgTo(t, 15 + 10 * P); break;
