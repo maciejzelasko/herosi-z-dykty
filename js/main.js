@@ -956,8 +956,9 @@ function townScreen(t) {
         ${slotsHTML(rows())}`, onAct);
       bindSlots(rows(), () => { renderPanel(); draw(); });
       const tv = townView(f, t, color), cv = $('#tv');
-      cv.width = tv.canvas.width; cv.height = tv.canvas.height; const cx = cv.getContext('2d'); cx.drawImage(tv.canvas, 0, 0); cx.scale(cv.width / tv.W, cv.height / tv.H);
-      if (view !== 'main' && view !== 'hall') { const r = tv.regions.find(r => r.id === view); if (r) { cx.strokeStyle = PAL.yellow; cx.lineWidth = 1; cx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1); } }
+      cv.width = tv.canvas.width; cv.height = tv.canvas.height; const cx = cv.getContext('2d'); cx.imageSmoothingEnabled = false; cx.scale(cv.width / tv.W, cv.height / tv.H);
+      const selR = view !== 'main' && view !== 'hall' && tv.regions.find(r => r.id === view);
+      townLife(cv, cx, tv, selR, f);
       const hitAt = e => { const rc = cv.getBoundingClientRect(), x = (e.clientX - rc.left) * tv.W / rc.width, y = (e.clientY - rc.top) * tv.H / rc.height; return tv.regions.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h); };
       cv.onclick = e => { const r = hitAt(e); if (!r) return; view = r.id; note = r.id === 'hall' ? 'Ratusz' : buildingName(f, B(r.id)) + (r.built ? '' : ' — plac budowy'); draw(); };
       cv.onmousemove = e => { const r = hitAt(e); $('#tvbar').textContent = r ? (r.id === 'hall' ? 'Ratusz: lista budowli' : buildingName(f, B(r.id)) + (r.built ? '' : ' (do zbudowania)')) : note || t.name; cv.style.cursor = r ? 'pointer' : 'default'; };
@@ -978,6 +979,32 @@ function townScreen(t) {
     };
     draw();
   });
+}
+// ożywiony widok miasta: płynące chmury, ptaki, przechodnie na głównej ulicy; pętla gaśnie po zamknięciu okna
+function townLife(cv, cx, tv, selR, f) {
+  cv._life = { tv, selR }; if (cv._loop) return; cv._loop = true;
+  const rnd = mulberry(7), cols = [PAL.red, PAL.blue, PAL.green2, PAL.amber, PAL.purple, PAL.lgray, PAL.orange], walkers = [...Array(7)].map((_, i) => ({ t: rnd(), v: (0.02 + rnd() * 0.03) * (i % 2 ? 1 : -1), c: cols[i % cols.length], off: (rnd() - 0.5) * 18 }));
+  const bez = (P, t) => { const u = 1 - t; return [0, 1].map(j => u * u * u * P[0][j] + 3 * u * u * t * P[1][j] + 3 * u * t * t * P[2][j] + t * t * t * P[3][j]); };
+  let last = performance.now();
+  const tick = now => {
+    if (!cv.isConnected) { cv._loop = false; return; }
+    const { tv, selR } = cv._life, dt = Math.min(0.1, (now - last) / 1000); last = now;
+    cx.drawImage(tv.canvas, 0, 0, tv.W, tv.H);
+    cx.globalAlpha = 0.5; cx.fillStyle = tv.night ? '#c0cbdc' : '#ffffff'; // chmury dryfują nad panoramą
+    for (let i = 0; i < 4; i++) { const X = ((now / 1000 * (4 + i * 2) + i * 157) % (tv.W + 120)) - 60, Y = 14 + i * 17; for (let k = 0; k < 4; k++) { cx.beginPath(); cx.ellipse(X + k * 8, Y + (k % 2) * 2, 8 + (k % 3) * 2, 4, 0, 0, 7); cx.fill(); } }
+    cx.globalAlpha = 1; cx.fillStyle = PAL.black; // ptaki
+    for (let i = 0; i < 3; i++) { const X = ((now / 1000 * (18 + i * 5) + i * 211) % (tv.W + 40)) - 20, Y = 30 + i * 12 + Math.sin(now / 700 + i) * 4, w = Math.sin(now / 120 + i) > 0 ? 1 : 0; cx.fillRect(X - 2, Y - w, 2, 1); cx.fillRect(X, Y, 1, 1); cx.fillRect(X + 1, Y - w, 2, 1); }
+    for (const p of walkers) { // przechodnie: głowa, tułów, nogi na zmianę
+      p.t += p.v * dt; if (p.t > 1 || p.t < 0) { p.v = -p.v; p.t = Math.max(0, Math.min(1, p.t)); }
+      const [X0, Y0] = bez(tv.street, p.t), s = 0.6 + p.t * 0.6, X = Math.round(X0 + p.off * s), Y = Math.round(Y0), st = Math.floor(now / 160 + p.off) % 2;
+      cx.fillStyle = '#18142555'; cx.fillRect(X - 2 * s, Y, 5 * s, 1);
+      cx.fillStyle = PAL.navy; cx.fillRect(X - s + (st ? 0 : s), Y - 3 * s, s, 3 * s); cx.fillRect(X + (st ? s : 0), Y - 3 * s, s, 3 * s);
+      cx.fillStyle = p.c; cx.fillRect(X - s, Y - 7 * s, 3 * s, 4 * s); cx.fillStyle = PAL.skin; cx.fillRect(X - 0.5 * s, Y - 9.5 * s, 2 * s, 2.5 * s);
+    }
+    if (selR) { cx.strokeStyle = PAL.yellow; cx.lineWidth = 1; cx.strokeRect(selR.x + 0.5, selR.y + 0.5, selR.w - 1, selR.h - 1); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 function gateSpot(t) { for (const [dx, dy] of [[0, 1], [1, 1], [-1, 1], [1, 0], [-1, 0], [0, 2]]) { const x = t.x + dx, y = t.y + dy; if (passable(G, x, y) && !thingAt(G, x, y)) return [x, y]; } return null; }
 function unitStatsLite(u) { const m = FMAP[u.fid].mods; return { hp: Math.round(u.hp * (m.hp || 1)), att: u.att + (m.att || 0), def: u.def + (m.def || 0), spd: u.spd + (m.spd || 0) }; }

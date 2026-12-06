@@ -1068,12 +1068,14 @@ export function smithSprite(S = 1) {
     e(57, 41, 5, 5, 'black'); e(57, 41, 2, 2, 'gray'); e(57, 33, 5, 4, 'black'); e(57, 33, 2, 1.5, 'gray');
   }, { S });
 }
-export function plotSprite(S = 1) {
-  return make('plot2', 60, 34, pt => {
-    const { r, e, l } = pt;
-    e(30, 23, 28, 10, 'dbrown'); e(30, 22, 24, 8, 'brown'); for (let i = 0; i < 6; i++) r(10 + i * 8, 20 + (i % 2) * 3, 3, 2, 'tan');
-    for (const x of [6, 54]) r(x, 8, 2, 16, 'tan'); for (let x = 7; x < 54; x += 6) { r(x, 11, 4, 2, 'orange'); r(x + 3, 11, 3, 2, 'white'); }
-    r(22, 0, 16, 10, 'white'); r(23, 1, 14, 2, 'red'); r(23, 5, 10, 1, 'black'); r(23, 7, 12, 1, 'black'); r(29, 10, 2, 12, 'dbrown'); r(40, 20, 9, 6, 'gray'); r(41, 18, 7, 2, 'lgray'); r(12, 24, 8, 4, 'tan');
+export function plotSprite(S = 1) { // pusta działka: wytyczony trawnik z palikami, taśmą i tablicą — tło, nie atrakcja
+  return make('plot3', 60, 34, pt => {
+    const { r, e, l, poly } = pt;
+    e(30, 24, 26, 7, 'green2'); e(24, 24, 7, 2.5, 'dbrown'); e(38, 26, 5, 2, 'dbrown'); e(24, 23.5, 5, 1.5, 'brown');
+    const pegs = [[8, 22], [52, 22], [14, 29], [46, 29]];
+    l(9, 20, 51, 20, 'orange'); l(9, 20, 15, 27, 'orange'); l(51, 20, 45, 27, 'orange'); l(15, 27, 45, 27, 'orange');
+    for (const [x, y] of pegs) { r(x, y - 5, 2, 6, 'tan'); r(x, y - 5, 2, 1, 'white'); }
+    r(29, 9, 2, 14, 'dbrown'); r(22, 1, 16, 10, 'white'); r(23, 2, 14, 2, 'red'); r(24, 6, 10, 1, 'gray'); r(24, 8, 12, 1, 'gray');
   }, { S });
 }
 // ---------- rekwizyty miast (40×40, stoją na dole w środku: x 20, y 38) ----------
@@ -1276,5 +1278,6 @@ export function townView(f, town, color) {
     regions.push({ id: 'walls', x: 0, y: TH - 16, w: TW, h: 16, built: false });
   }
   regions.sort((a, b) => (b.y + b.h) - (a.y + a.h));
-  return { canvas: c, regions, W: TW, H: TH };
+  const [hx, hy] = L.slots.hall, night = !!THEME[f.id].stars || !!THEME[f.id].moon;
+  return { canvas: c, regions, W: TW, H: TH, HZ, night, street: [[hx, hy + 6], [hx, hy + 60], [240, TH - 60], [240, TH + 20]], sky: THEME[f.id].clouds[0] }; // ulica i niebo: do ożywienia widoku
 }
