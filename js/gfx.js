@@ -810,17 +810,17 @@ export function renderField(cols, rows, seed = 1, S = 2, top = 0, side = 0, them
   const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, F[0]); g.addColorStop(1, F[1]);
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   x.filter = `blur(${12 * S}px)`;
-  for (let i = 0; i < 24; i++) { x.fillStyle = i % 2 ? F[2] : F[5]; x.globalAlpha = i % 2 ? 1 : 0.4; x.beginPath(); x.ellipse(rnd() * W, rnd() * H, 14 + rnd() * 26, 9 + rnd() * 14, rnd() * 3, 0, 7); x.fill(); } x.globalAlpha = 1; // łagodne łaty światła i cienia
+  for (let i = 0; i < 24; i++) { x.fillStyle = i % 2 ? F[2] : F[5]; x.globalAlpha = (i % 2 ? 1 : 0.4) * (theme === 'town' ? 0.35 : 1); x.beginPath(); x.ellipse(rnd() * W, rnd() * H, 14 + rnd() * 26, 9 + rnd() * 14, rnd() * 3, 0, 7); x.fill(); } x.globalAlpha = 1; // łagodne łaty światła i cienia
   if (F[4] >= 1) { x.globalAlpha = 0.45; x.fillStyle = '#8a6a48'; for (let i = 0; i < 4; i++) { x.beginPath(); x.ellipse(rnd() * W, top + rnd() * (H - top), 10 + rnd() * 16, 5 + rnd() * 6, 0, 0, 7); x.fill(); } x.globalAlpha = 1; } // wydeptana ziemia
   x.filter = 'none';
   if (theme === 'road') { x.fillStyle = '#9a7a55'; x.fillRect(0, top + H * 0.42, W, 34); x.fillStyle = '#b8936a'; x.fillRect(0, top + H * 0.42 + 12, W, 10); }
   if (theme === 'water') { // pokłady dwóch łodzi z deskami, woda za burtą (górny pas i boki)
-    x.fillStyle = '#3e2731'; for (let yy = top + 4; yy < H; yy += 11) x.fillRect(0, yy, W, 1);
+    for (let yy = top + 4, k = 0; yy < H; yy += 11, k++) { if (k % 2) { x.fillStyle = '#ffffff14'; x.fillRect(0, yy + 1, W, 10); } x.fillStyle = '#3e2731'; x.fillRect(0, yy, W, 1); } // deski na zmianę jaśniejsze
     for (let i = 0; i < 40; i++) { x.fillRect(Math.floor(rnd() * W), top + Math.floor(rnd() * (H - top) / 11) * 11 + 4, 1, 11); }
     x.fillStyle = '#28597a'; x.fillRect(0, 0, W, top + 3); x.fillRect(0, 0, side + 3, H); x.fillRect(W - side - 3, 0, side + 3, H);
     x.fillStyle = '#4a3020'; x.fillRect(W / 2 - 1, top, 3, H); x.fillRect(0, top, W, 3); x.fillRect(side, top, 3, H); x.fillRect(W - side - 3, top, 3, H); // burty i styk pokładów
   }
-  if (theme === 'town') { x.fillStyle = '#7a8aa4'; for (let yy = 0; yy < H; yy += 9) for (let xx = (yy / 9 % 2) * 9; xx < W; xx += 18) x.fillRect(xx, yy, 8, 1); }
+
   { // winieta: brzegi pola ciemniejsze, środek w świetle
     const v = x.createRadialGradient(W / 2, H * 0.55, W * 0.3, W / 2, H * 0.55, W * 0.75); v.addColorStop(0, '#00000000'); v.addColorStop(1, '#0a0a1a4c');
     x.fillStyle = v; x.fillRect(0, 0, W, H);
@@ -828,6 +828,15 @@ export function renderField(cols, rows, seed = 1, S = 2, top = 0, side = 0, them
   quantize(x, W * S, H * S); // z ditheringiem: łaty i winieta przechodzą płynnie zamiast plakatowych plam
   for (let i = 0; i < 70 * F[4]; i++) tuft(x, Math.floor(rnd() * W), Math.floor(rnd() * H), S, rnd);
   if (theme === 'sand') for (let i = 0; i < 40; i++) { x.fillStyle = rnd() < 0.5 ? PAL.tan : PAL.brown; x.fillRect(Math.floor(rnd() * W), Math.floor(rnd() * H), 1, 1 / S); }
+  if (theme === 'town') for (let yy = top, k = 0; yy < H; yy += 6, k++) for (let xx = (k % 2) * 5 - 5; xx < W; xx += 10) { // kocie łby: szczelina, jasny wierzch kamienia
+    x.fillStyle = PAL.dgray; x.fillRect(xx, yy + 5, 10, 1); x.fillRect(xx + 9, yy, 1, 6); if ((xx / 10 + k) & 1) { x.fillStyle = PAL.lgray; x.fillRect(xx + 2, yy + 1, 4, 1); } }
+  if (theme === 'water') { // fale za burtą, piana przy kadłubie, gwoździe w deskach, reling
+    for (let i = 0; i < 26; i++) { const px = Math.floor(rnd() * W), py = Math.floor(rnd() * (top - 6)) + 1; x.fillStyle = PAL.blue; x.fillRect(px, py, 3, 1); x.fillRect(px + 3, py - 1, 3, 1); x.fillStyle = PAL.cyan; x.fillRect(px + 3, py - 1, 1, 1); }
+    for (let px = 0; px < W; px += 2) { x.fillStyle = (px / 2) % 3 ? PAL.cyan : PAL.white; x.fillRect(px, top - 1 - ((px >> 3) % 2), 2, 1); }
+    x.fillStyle = PAL.ddbrown; for (let yy = top + 4; yy < H; yy += 11) for (let px = 6 + (yy % 22 ? 8 : 0); px < W; px += 16) { x.fillRect(px, yy + 2, 1, 1); x.fillRect(px, yy + 8, 1, 1); }
+    for (let px = 2; px < W; px += 14) { x.fillStyle = PAL.dbrown; x.fillRect(px, top - 6, 2, 8); x.fillStyle = PAL.brown; x.fillRect(px, top - 6, 1, 8); }
+    x.fillStyle = PAL.brown; x.fillRect(0, top - 7, W, 2); x.fillStyle = PAL.tan; x.fillRect(0, top - 7, W, 1);
+  }
   if (theme !== 'water' && theme !== 'town') for (let i = 0; i < 30; i++) { const px = Math.floor(rnd() * W), py = top + Math.floor(rnd() * (H - top)); x.fillStyle = PAL.dgray; x.fillRect(px, py + 1, 3, 1); x.fillStyle = PAL.gray; x.fillRect(px, py, 2, 1); } // kamyki
   // siatka heksów: kropkowana krawędź w palecie, wyraźna, ale nie krzykliwa
   const q = 1 / S; x.fillStyle = PAL[F[3]];
@@ -840,6 +849,12 @@ export function renderField(cols, rows, seed = 1, S = 2, top = 0, side = 0, them
   if (sc === 'trees' || sc === 'forest') for (let row = 0; row < (sc === 'forest' ? 2 : 1); row++) for (let px = -10 + row * 7; px < W; px += sc === 'forest' ? 11 : 13 + rnd() * 16) put.push([decoSprite(3, Math.floor(rnd() * 1e6), S), px + rnd() * 4, top - 30 - row * 9 + rnd() * 5]);
   if (sc === 'mountains' || sc === 'dunes') for (let px = -20; px < W; px += 34 + rnd() * 10) put.push([decoSprite(4, sc === 'dunes' ? [2, 5][Math.floor(rnd() * 2)] : [0, 1, 3, 4, 6, 7][Math.floor(rnd() * 6)], S), px, top - 40 + rnd() * 6]);
   x.setTransform(1, 0, 0, 1, 0, 0); x.scale(S, S); x.imageSmoothingEnabled = false;
+  if (theme === 'town') for (let px = -4; px < W; ) { // panorama bloków nad placem
+    const w = 18 + Math.floor(rnd() * 16), h = 16 + Math.floor(rnd() * 14), y0 = top - h + 2, c = rnd() < 0.5 ? PAL.slate : PAL.dgray;
+    x.fillStyle = PAL.black; x.fillRect(px - 1, y0 - 1, w + 2, h + 1); x.fillStyle = c; x.fillRect(px, y0, w, h); x.fillStyle = PAL.gray; x.fillRect(px, y0, w, 1);
+    for (let wy = y0 + 3; wy < top - 2; wy += 4) for (let wx = px + 2; wx < px + w - 2; wx += 4) { x.fillStyle = rnd() < 0.35 ? PAL.yellow : PAL.navy; x.fillRect(wx, wy, 2, 2); }
+    px += w + 2 + Math.floor(rnd() * 4);
+  }
   put.sort((a, b) => a[2] - b[2]).forEach(([img, px, py]) => blit(x, img, px, py));
   return c;
 }
