@@ -16,9 +16,9 @@ export function addUnits(army, uid, count) {
   return true;
 }
 
-export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now() % 1e9, difficulty = 'normalny', size = 'srednia', goal = 'podboj', goalGold = 0, days = 0 }) {
+export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now() % 1e9, difficulty = 'normalny', size = 'srednia', goal = 'podboj', goalGold = 0, days = 0, harbors = true }) {
   const SZ = SIZES[size] || SIZES.srednia; setSize(SZ.w, SZ.h); const K = MW * MH / (36 * 28); // liczby obiektów rosną z powierzchnią
-  const r = mulberry(seed);
+  const r = mulberry(seed), hr = mulberry(seed * 7 + 13); // hr: osobne losowanie portów, żeby reszta mapy z tego ziarna się nie zmieniła
   const others = FACTIONS.map(f => f.id).filter(id => id !== humanFid).sort(() => r() - 0.5).slice(0, opponents);
   const D0 = DIFF[difficulty] || DIFF.normalny;
   const G = { seed, r, difficulty, goal, goalGold, days, mw: MW, mh: MH, day: 1, tiles: new Uint8Array(MW * MH), blockedTiles: new Set(), objects: [], players: [], heroes: [], towns: [], nextId: 1, log: [], over: null, hooks: {} };
@@ -67,13 +67,18 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
   const neutral = { id: players.length, fid: 'neutral', neutral: true, human: false, alive: false, gold: 0, res: { beton: 0, paliwo: 0, lajki: 0 }, color: '#c0cbdc', name: 'Niezależni' };
   G.players.push(neutral);
   const spots = [[MW >> 1, (MH >> 1) + 2], [MW >> 1, 4], [MW >> 1, MH - 5], [4, MH >> 1], [MW - 5, MH >> 1]].sort((a, b) => (a[0] === MW >> 1 && a[1] === (MH >> 1) + 2 ? -1 : 0) || r() - 0.5).slice(0, 3);
-  const names = NEUTRAL_NAMES.slice(0, 8).sort(() => r() - 0.5);
+  const names = NEUTRAL_NAMES.slice(0, 8).sort(() => r() - 0.5), dug = [];
   spots.forEach(([x, y], k) => {
     const fid = FACTIONS[Math.floor(r() * FACTIONS.length)].id; // losowanie przed drogą: stałe ziarna kampanii dają te same mapy
     for (let yy = -2; yy <= 2; yy++) for (let xx = -2; xx <= 2; xx++) set(x + xx, y + yy, 0);
+    if (harbors && k && hr() < 0.6) { // miasto portowe: jezioro pod bramą, po stronie z dala od środka mapy (droga idzie w drugą)
+      const sx = x < MW >> 1 ? -1 : 1, lx = x + sx * 3, ly = y + 3;
+      for (let yy = -3; yy <= 3; yy++) for (let xx = -3; xx <= 3; xx++) if (xx * xx + yy * yy <= 9 + hr() * 2 && ly + yy > y) { const X = lx + xx, Y = ly + yy; if (X >= 0 && Y >= 0 && X < MW && Y < MH) { dug.push([Y * MW + X, T[Y * MW + X]]); set(X, Y, 2); } }
+    }
     road(x, y + 1, MW >> 1, MH >> 1);
     addNeutralTown(G, x, y, names[k], r, fid);
   });
+  { const L = flood(G, G.towns[0].x, G.towns[0].y); if (G.towns.some(t => !L.has(t.y * MW + t.x))) for (const [k, v] of dug) if (T[k] === 2) T[k] = v; } // port odciął miasto od lądu: zasyp jeziora portów
   // tylko pola osiągalne z pierwszego miasta są przechodnie; większe jeziora przy lądzie dostają stocznię, ich wyspy zostają
   const land = flood(G, G.towns[0].x, G.towns[0].y), reach = new Set(land), sea = new Set(), lakes = [], keep = new Set();
   const nbr = k => D8.map(([dx, dy]) => [k % MW + dx, ((k / MW) | 0) + dy]).filter(([x, y]) => x >= 0 && y >= 0 && x < MW && y < MH).map(([x, y]) => y * MW + x);

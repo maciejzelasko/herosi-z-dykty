@@ -312,7 +312,7 @@ async function edPlay(fromSave) {
 // ---------- gra na mapie ----------
 function start(opts = { humanFid: chosen, opponents: opp, difficulty: diff, size: msize, goal }, mission) {
   closeModal();
-  G = newGame({ ...opts, humanLid: chosenLid });
+  G = newGame({ ...opts, humanLid: chosenLid, harbors: mission === undefined }); // mapy kampanii bez zmian
   G.humanFid = chosen; G.humanLid = chosenLid; G.mission = mission;
   const v = mission !== undefined && vetFor(mission), h0 = G.heroes.find(h => h.owner === 0);
   if (v && h0) { for (const k of VKEYS) if (v[k] !== undefined) h0[k] = structuredClone(v[k]); h0.mpMax = heroBaseMp(h0.fid) + (v.mpBonus || 0); h0.mp = mpFull(G, h0); h0.mana = h0.maxMana; }
