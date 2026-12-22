@@ -24,7 +24,7 @@ npm test
 
 ## Klawisze
 
-Mapa: spacja lub E (koniec dnia), H (następny bohater), T (miasto), K (królestwo), S (zapis), strzałki (kamera). Bitwa: spacja lub D (obrona), W (czekaj), C (czary), A (auto), Esc (anuluj czar). Wszędzie: X (tempo ×1/×2/×4), Enter (zatwierdź okno), Esc (zamknij okno).
+Mapa: spacja lub E (koniec dnia), H (następny bohater), M (marsz po wyznaczonej trasie), T (miasto), K (królestwo), S (zapis), strzałki (kamera). Bitwa: spacja lub D (obrona), W (czekaj), C (czary), A (auto), Esc (anuluj czar). Wszędzie: X (tempo ×1/×2/×4), Enter (zatwierdź okno), Esc (zamknij okno).
 
 ## Co jest w grze
 
@@ -44,3 +44,4 @@ Mapa: spacja lub E (koniec dnia), H (następny bohater), T (miasto), K (królest
 - poziomy trudności, rozmiary map, warunki zwycięstwa, zapis gry, dźwięk i muzyka
 - komputerowy rywal broni zagrożonych miast, ucieka przed silniejszym bohaterem, zbiera wojsko u głównego bohatera, a na dużej mapie wystawia trzech
 - mapy układane jak plansze strategii z lat 90.: dziewięć krain rozdzielonych górami i lasem, drogi między miastami, przejścia pod strażą, budynki przy drogach (nigdy na nich) i dojście do każdego miejsca
+- bohater pamięta cel: trasa na kilka dni wraca każdego ranka, wystarczy „Idź”

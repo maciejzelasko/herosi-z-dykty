@@ -638,11 +638,12 @@ export async function interact(G, h, th) {
   return false;
 }
 
-// Ruch bohatera po ścieżce; onStep do animacji
+// Ruch bohatera po ścieżce; onStep do animacji. Zwraca true, gdy zabrakło punktów ruchu przed celem
 export async function walk(G, h, path, onStep) {
   for (const st of path) {
     const c = stepCost(G, st.x, st.y, h);
-    if (h.mp < c || !G.heroes.includes(h) || G.over) return;
+    if (!G.heroes.includes(h) || G.over) return;
+    if (h.mp < c) return true;
     const th = thingAt(G, st.x, st.y), from = { x: h.x, y: h.y }; // skąd szedł: do animacji kroku
     h.mp -= c;
     if (h.boat && !th && !isWater(G, st.x, st.y)) { leaveBoat(G, h); h.x = st.x; h.y = st.y; h.mp = 0; if (h.owner === 0) reveal(G); await onStep?.(h, from); return; } // zejście na ląd kończy ruch

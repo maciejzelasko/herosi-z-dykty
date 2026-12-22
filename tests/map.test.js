@@ -90,3 +90,9 @@ test('pomocnik oddaje wojsko głównemu bohaterowi', async () => {
   await M.aiTurn(G, p);
   assert.equal(hs[0].army[0].count, 250); assert.equal(hs[1].army[0].count, 10);
 });
+
+test('marsz: walk mówi, czy zabrakło ruchu przed celem', async () => {
+  const { G, hs } = arena([[1, 5, 10, 50]]), h = hs[0], go = async x => { const D = M.distMap(G, h); return M.walk(G, h, M.pathFrom(D, x, 10)); };
+  assert.equal(await go(30), true); assert.ok(h.x > 5 && h.x < 30);
+  h.mp = 18; assert.equal(await go(h.x + 2), undefined);
+});

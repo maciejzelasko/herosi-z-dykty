@@ -713,11 +713,13 @@ export function renderTerrain(tiles, MW, MH, seed = 1, S = 2) {
   const light = new Path2D(), dark = new Path2D();
   for (let i = 0; i < MW * MH / 2; i++) { const pth = rnd() < 0.5 ? light : dark, X = rnd() * W, Y = rnd() * H, R = 10 + rnd() * 26; pth.moveTo(X + R, Y); pth.arc(X, Y, R, 0, 7); }
   x.fillStyle = '#5fb24c'; x.fill(light); x.fillStyle = '#3c8346'; x.fill(dark);
+  // droga przez pustynię leży na piasku, nie na trawie
+  const sandy = i => tiles[i] === 1 && [1, -1, MW, -MW].filter(d => tiles[i + d] === 5).length > 0 && ![1, -1, MW, -MW].some(d => tiles[i + d] === 0);
   // piasek, potem woda z piaszczystym brzegiem, droga
   const layer = (type, color, grow, blur) => {
     x.filter = `blur(${blur * S}px)`; x.fillStyle = color; const pth = new Path2D();
     const jr = noise(seed + type * 101); // woda: zlepek kół o losowym promieniu — brzeg nieregularny zamiast kratki
-    for (let i = 0; i < MW * MH; i++) if (tile(i) === type) { const tx = i % MW, ty = (i / MW) | 0;
+    for (let i = 0; i < MW * MH; i++) if (tile(i) === type || (type === 5 && sandy(i))) { const tx = i % MW, ty = (i / MW) | 0;
       if (type !== 2) { pth.rect(tx * TS - grow, ty * TS - grow, TS + 2 * grow, TS + 2 * grow); continue; }
       for (let k = 0; k < 3; k++) { const X = tx * TS + 16 + (k ? jr() * 24 - 12 : 0), Y = ty * TS + 16 + (k ? jr() * 24 - 12 : 0), R = Math.max(2, (k ? 10 : 20) + grow + jr() * 5); pth.moveTo(X + R, Y); pth.arc(X, Y, R, 0, 7); } }
     x.fill(pth);

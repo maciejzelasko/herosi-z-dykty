@@ -39,6 +39,19 @@ const TRACKS = {
   battle: { bpm: 150, lead: [69, 72, 76, 72, 74, 72, 71, 68, 69, 0, 64, 69, 72, 71, 69, 0, 76, 74, 72, 71, 72, 74, 76, 79, 77, 76, 74, 72, 71, 68, 69, 0],
     bass: [45, 45, 52, 45, 43, 43, 50, 43, 41, 41, 48, 41, 40, 40, 47, 40] },
 };
+// oblężenie: ciężki marsz w d-moll
+TRACKS.siege = { bpm: 126, lead: [62, 0, 62, 65, 69, 0, 67, 65, 62, 0, 62, 65, 70, 69, 67, 0, 62, 0, 65, 69, 74, 0, 72, 70, 69, 67, 65, 64, 62, 0, 0, 0],
+  bass: [38, 38, 45, 38, 38, 38, 46, 45, 38, 38, 41, 41, 43, 45, 38, 38] };
+// miasta: każda frakcja ma własny motyw
+for (const [id, bpm, root, lead] of [
+  ['kod', 96, 48, [67, 0, 67, 69, 71, 0, 72, 0, 74, 72, 71, 69, 67, 0, 0, 0]], // pochód z orkiestrą
+  ['euro', 104, 53, [77, 0, 81, 0, 84, 81, 79, 77, 74, 0, 77, 0, 76, 72, 0, 0]], // kawiarnia
+  ['front', 132, 45, [69, 69, 0, 69, 72, 0, 71, 69, 68, 0, 71, 0, 69, 0, 64, 0]], // syrena i marsz
+  ['pis', 88, 50, [74, 0, 73, 74, 76, 0, 74, 0, 69, 0, 71, 73, 74, 0, 0, 0]], // akademia ku czci
+  ['fem', 120, 52, [76, 0, 79, 76, 83, 0, 81, 79, 76, 79, 0, 81, 79, 0, 76, 0]], // samba
+  ['folia', 80, 46, [70, 0, 76, 0, 75, 0, 70, 0, 72, 0, 78, 0, 77, 73, 0, 0]], // dziwne fale
+  ['janusz', 140, 43, [67, 71, 74, 71, 67, 71, 74, 0, 72, 76, 79, 76, 74, 0, 67, 0]], // disco polo
+]) TRACKS['town_' + id] = { bpm, lead, bass: [root, root + 7, root, root + 7, root + 5, root + 7, root, root] };
 let musOn = true, musTimer = null, musName = null;
 try { musOn = localStorage.getItem('herosi-music') !== '0'; } catch {}
 function voice(type, f, at, dur, vol) {

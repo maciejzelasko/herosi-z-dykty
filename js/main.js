@@ -26,8 +26,10 @@ let BT = null; // stan bitwy w UI
 const floats = []; // latające liczby {x,y,text,color,t0}
 
 // ---------- układ i pętla ----------
+let inTown = null; // frakcja otwartego miasta: gra jej motyw
+const tune = () => music(screen === 'battle' ? (BT?.b.walls ? 'siege' : 'battle') : screen === 'map' ? (inTown ? 'town_' + inTown : 'map') : null);
 function layout() {
-  music(screen === 'battle' ? 'battle' : screen === 'map' ? 'map' : null);
+  tune();
   const r = $('#view').getBoundingClientRect(), dpr = V.dpr = Math.min(3, window.devicePixelRatio || 1);
   if (screen !== 'battle') $('#view').style.background = '';
   if (screen === 'battle') {
@@ -146,7 +148,7 @@ function briefing() {
     <div class="quote">${esc(f.leaders[chosenLid].quote)}</div>
     <p><span class="tag">Cel: ${esc(GOALS[goal].name)}</span> ${esc(GOALS[goal].desc)}</p>
     <p class="muted">Misja: zachowaj stolicę <b>${esc(f.capital)}</b> i zdobądź stolice wszystkich rywali. Kopalnie dają złoto i surowce (🧱 beton, ⛽ paliwo, 👍 lajki) potrzebne do budowy i najsilniejszych jednostek. Co tydzień nowi rekruci i wydarzenie tygodnia. Prawy przycisk (albo przytrzymanie) pokazuje szczegóły jednostki.</p>
-    <p class="muted keys">Klawisze: spacja — koniec dnia, H — następny bohater, T — miasto, K — królestwo, S — zapis, strzałki — kamera, X — tempo. W bitwie: spacja — obrona, W — czekaj, C — czary, A — auto.</p>
+    <p class="muted keys">Klawisze: spacja — koniec dnia, H — następny bohater, M — marsz po trasie, T — miasto, K — królestwo, S — zapis, strzałki — kamera, X — tempo. W bitwie: spacja — obrona, W — czekaj, C — czary, A — auto.</p>
     <h3>Jednostki</h3><div class="list">${units}</div>
     <div class="row"><button data-a="back">◀ Wróć</button><span class="sep"></span><button class="main" data-a="start">Do boju!</button></div>`,
   a => { if (a === 'back') menu(); if (a === 'start') start(); if (a.startsWith('l:')) { chosenLid = +a.slice(2); briefing(); } });
@@ -339,7 +341,7 @@ function loadGame(key) {
   setSize(S.mw || 36, S.mh || 28);
   G = { ...S, tiles: Uint8Array.from(S.tiles), fog: S.fog ? Uint8Array.from(S.fog) : null, blockedTiles: new Set(S.blockedTiles), r: mulberry((S.seed + S.day * 7919) >>> 0) };
   chosen = G.humanFid || G.players[0].fid; chosenLid = G.humanLid || 0;
-  enterGame(); say(`Wczytano grę: dzień ${G.day}.`);
+  enterGame(); showGoal(); renderPanel(); say(`Wczytano grę: dzień ${G.day}.`);
 }
 const saveInfo = key => { try { const S = JSON.parse(localStorage.getItem(key)); return S ? `${FMAP[S.players[0].fid].short}, dzień ${S.day} (${S.savedAt || ''})` : null; } catch { return null; } };
 $('#bSave').onclick = () => { if (G && !busy) say(saveGame() ? 'Gra zapisana. Kopia zapasowa w szufladzie biurka.' : 'Nie udało się zapisać (pamięć przeglądarki?).'); };
@@ -550,7 +552,7 @@ function renderSide() {
     + `<div class="sidehd">Miasta <span class="muted">${ts.length}</span></div>`
     + ts.map((t, i) => `<button class="sitem town" data-st="${i}" title="${esc(t.name)} — klik: pokaż, podwójny klik: wejdź${heroInTown(G, t) ? ' · w mieście: ' + esc(heroInTown(G, t).name) : ''}">${iconHTML(townSprite(FMAP[t.fid], col, 1), 52)}<span class="tn">${esc(t.name)}</span>${t.builtToday ? '' : '<span class="dot" title="Można dziś budować"></span>'}</button>`).join('')
     + (ts.length ? '' : '<span class="muted" style="font-size:12px">brak — zdobądź jakieś!</span>');
-  side.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => { if (busy) return; const h = hs[+b.dataset.sh]; if (h === sel) { unitCard(null, { hero: h }); return; } sel = h; plan = null; centerOn(sel); renderHud(); renderPanel(); });
+  side.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => { if (busy) return; const h = hs[+b.dataset.sh]; if (h === sel) { unitCard(null, { hero: h }); return; } sel = h; showGoal(); centerOn(sel); renderHud(); renderPanel(); });
   side.querySelectorAll('[data-st]').forEach(b => { const t = ts[+b.dataset.st];
     b.onclick = () => { cam.x = t.x * T + 16 - V.lw / 2; cam.y = t.y * T + 16 - V.lh / 2; clampCam(); dirty = true; };
     b.ondblclick = () => { if (!busy) townScreen(t); }; });
@@ -569,6 +571,7 @@ function renderPanel() {
   const sp = document.createElement('span'); sp.className = 'sep'; p.append(sp);
   const btn = (txt, title, fn) => { const b = document.createElement('button'); b.textContent = txt; b.title = title; b.onclick = fn; p.append(b); };
   if (sel.spells?.some(id => SPELLN[id].adv)) btn('📖 Czary', 'Czary przygody', advBook);
+  if (plan && sel.goal) btn('▶ Idź', 'Rusz po wyznaczonej trasie (M)', goOn);
   btn('⛏ Kop', 'Kop w poszukiwaniu Złotego Kontraktu (zużywa cały ruch)', () => {
     if (busy) return; const r = dig(G, sel);
     if (r === 'woda') say('Z łodzi się nie kopie. Najpierw zejdź na ląd.');
@@ -768,29 +771,37 @@ function unitCard(u, o = {}) {
 }
 
 let ptrMeet = false;
+// trasa do pola; cel zostaje w bohaterze, więc po nocy (i po wczytaniu gry) trasa wraca sama
+function planTo(h, x, y) {
+  const D = distMap(G, h), path = pathFrom(D, x, y);
+  plan = path.length ? { x, y, path, costs: path.map(q => D.get(q.y * MW + q.x).d) } : null;
+}
+function showGoal() { plan = null; if (sel?.goal) { planTo(sel, sel.goal.x, sel.goal.y); if (!plan) sel.goal = null; } dirty = true; }
+async function goOn() { // marsz po wyznaczonej trasie
+  if (busy || !plan || !sel || G.over) return;
+  const h = sel, { path } = plan; busy = true; plan = null; renderHud();
+  const tired = await walk(G, h, path, (q, from) => { centerSoft(q); renderHud(); return march(q, from, 150); });
+  if (!tired) h.goal = null; // doszedł albo coś go zatrzymało
+  busy = false; showGoal(); afterAction();
+}
 async function mapTap(x, y) {
   if (ED && G) { edTap(x, y); renderHud(); return; }
   if (busy || !G || G.over) return;
   const th = thingAt(G, x, y);
   // własny bohater: pierwsze stuknięcie wybiera; gdy inny bohater ma już do niego trasę — drugie idzie na spotkanie
   if (th?.kind === 'hero' && th.obj.owner === 0 && !(sel && th.obj !== sel && plan && plan.x === x && plan.y === y)) {
-    if (sel && th.obj !== sel) { const D = distMap(G, sel), path = pathFrom(D, x, y); if (path.length && !ptrMeet) { plan = { x, y, path }; ptrMeet = true; say(`${th.obj.name}: stuknij ponownie, aby się spotkać i wymienić oddziały (albo wybierz go w panelu).`); dirty = true; return; } }
-    ptrMeet = false; sel = th.obj; plan = null; renderHud(); renderPanel(); dirty = true; return;
+    if (sel && th.obj !== sel) { const D = distMap(G, sel), path = pathFrom(D, x, y); if (path.length && !ptrMeet) { plan = { x, y, path }; sel.goal = { x, y }; ptrMeet = true; say(`${th.obj.name}: stuknij ponownie, aby się spotkać i wymienić oddziały (albo wybierz go w panelu).`); dirty = true; return; } }
+    ptrMeet = false; sel = th.obj; showGoal(); renderHud(); renderPanel(); dirty = true; return;
   }
   ptrMeet = false;
   if (th?.kind === 'town' && th.obj.owner === 0 && (!sel || (sel.x === x && sel.y === y))) { townScreen(th.obj); return; }
   if (!sel) return;
   if (plan && plan.x === x && plan.y === y) {
-    busy = true; renderHud();
-    const path = plan.path; plan = null;
-    await walk(G, sel, path, (h, from) => { centerSoft(h); renderHud(); return march(h, from, 150); });
-    busy = false; afterAction();
-    return;
+    return goOn();
   }
-  const D = distMap(G, sel), path = pathFrom(D, x, y);
-  plan = path.length ? { x, y, path, costs: path.map(q => D.get(q.y * MW + q.x).d) } : null;
+  planTo(sel, x, y); sel.goal = plan && { x, y };
   if (th && plan) say(describe(th));
-  dirty = true;
+  dirty = true; renderPanel();
 }
 function describe(th) {
   if (G.fog && !G.fog[th.obj.y * MW + th.obj.x]) return 'Nieznany teren. Wyślij tam bohatera.';
@@ -798,7 +809,7 @@ function describe(th) {
   if (th.kind === 'hero' && th.obj.owner === 0) return `${th.obj.name}: twój bohater.`;
   if (th.kind === 'hero') return `${th.obj.name}: armia ~${armyValue(th.obj.army)} zł. Stuknij ponownie, aby zaatakować.`;
   const o = th.obj, g = o.guard ? ` Strzeże: ${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name}.` : '';
-  if (o.type === 'monster') return `${G.tiles[o.y * MW + o.x] === 2 ? 'Piraci: ' : ''}${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name} (${specText(UNITS[o.guard.army[0].uid])}). Stuknij ponownie, aby zaatakować${G.tiles[o.y * MW + o.x] === 2 ? ' (bitwa na pokładach, bez machin)' : ''}.`;
+  if (o.type === 'monster') return `${o.gate ? 'Straż przejścia: ' : ''}${G.tiles[o.y * MW + o.x] === 2 ? 'Piraci: ' : ''}${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name} (${specText(UNITS[o.guard.army[0].uid])}). Stuknij ponownie, aby zaatakować${G.tiles[o.y * MW + o.x] === 2 ? ' (bitwa na pokładach, bez machin)' : ''}.`;
   const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
   const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'boat' ? 'Łódź. Wsiądź, żeby pływać po jeziorze; zejście na ląd kończy ruch' : o.type === 'flotsam' ? `Dryfująca paczka (${o.amount} zł i 3 ${RESN[o.res].icon}), tylko z łodzi` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
   return `${what}.${g} Stuknij ponownie, aby iść.`;
@@ -825,7 +836,7 @@ function levelUp(h) {
     learnSkill(h, a); h.points--; closeModal(); renderHud(); afterAction();
   });
 }
-$('#bHero').onclick = () => { const hs = G.heroes.filter(h => h.owner === 0); if (!hs.length) return; sel = hs[(hs.indexOf(sel) + 1) % hs.length]; plan = null; centerOn(sel); renderHud(); renderPanel(); };
+$('#bHero').onclick = () => { const hs = G.heroes.filter(h => h.owner === 0); if (!hs.length) return; sel = hs[(hs.indexOf(sel) + 1) % hs.length]; showGoal(); centerOn(sel); renderHud(); renderPanel(); };
 $('#bTown').onclick = () => { const t = G.towns.find(t => t.owner === 0); if (t) townScreen(t); };
 $('#bEnd').onclick = endDay;
 $('#bKing').onclick = kingdom;
@@ -849,7 +860,7 @@ $('#bSpd').onclick = () => { speed = speed === 4 ? 1 : speed * 2; try { localSto
 // ---------- skróty klawiszowe ----------
 document.addEventListener('click', e => { if (e.detail) e.target.closest?.('button')?.blur(); }); // po kliknięciu myszą spacja i Enter nie powtarzają przycisku
 const KEYS = {
-  map: { ' ': endDay, e: endDay, h: () => $('#bHero').click(), t: () => $('#bTown').click(), k: kingdom, s: () => $('#bSave').click() },
+  map: { ' ': endDay, e: endDay, m: goOn, h: () => $('#bHero').click(), t: () => $('#bTown').click(), k: kingdom, s: () => $('#bSave').click() },
   battle: { ' ': () => doAction({ type: 'defend' }), d: () => doAction({ type: 'defend' }), w: () => doAction({ type: 'wait' }), a: () => BT && !BT.deploy && toggleAuto(),
     c: () => { const sd = BT?.b.sides[BT.hs]; if (humanTurn() && sd.castRound !== BT.b.round && sd.hero?.spells?.some(id => !SPELLN[id].adv)) spellBook(); },
     enter: () => BT?.deploy?.done(), escape: () => { if (BT?.targeting) { BT.targeting = null; say('Czar anulowany.'); dirty = true; } } },
@@ -915,7 +926,7 @@ async function endDay() {
     await aiTurn(G, p, (h, from) => { if (!(G.fog?.[h.y * MW + h.x] || G.fog?.[from.y * MW + from.x])) { dirty = true; return; } centerSoft(h); return march(h, from, 110); }); // widoczny marsz rywala (kamera za nim), poza mgłą bez zwłoki
   }
   if (!G.over) { newDay(G); say(`Dzień ${G.day}.`); dayBanner = performance.now(); if (sel && G.heroes.includes(sel)) centerOn(sel); saveGame(AUTO); } // kamera wraca do twojego bohatera
-  busy = false; afterAction();
+  busy = false; showGoal(); afterAction();
 }
 function gameOver() {
   const win = G.over === 'win', f = FMAP[chosen], L = f.leaders[chosenLid], mi = G.mission;
@@ -957,7 +968,7 @@ function agencyScreen(o, h) {
 // ---------- miasto ----------
 function townScreen(t) {
   return new Promise(resolve => {
-    let view = 'main', note = '';
+    let view = 'main', note = ''; inTown = t.fid; tune();
     const p = G.players[t.owner], f = FMAP[t.fid], color = G.players[t.owner].color;
     const B = id => BUILDINGS.find(b => b.id === id);
     const thumb = id => { const k = 'th' + f.id + id + color; if (!sceneCache.has(k)) { const b = B(id); sceneCache.set(k, (b.tier ? dwellingSprite(f, b.tier) : b.upgOf ? dwellingSprite(f, +b.upgOf[1], 1, true) : id.startsWith('guild') ? guildSprite(f, +id[5]) : id === 'market' ? marketSprite() : id === 'smith' ? smithSprite() : specialSprite(f, id, color)).toDataURL()); } return sceneCache.get(k); };
@@ -1026,7 +1037,7 @@ function townScreen(t) {
       if (k === 'rm') recruit(G, t, id, 9999);
       const spot = heroInTown(G, t) ? gateSpot(t) : [t.x, t.y]; // miasto zajęte: nowy bohater staje przed bramą
       if (k === 'hire' && spot && G.players[0].gold >= ECON.heroCost && G.heroes.filter(x => x.owner === 0).length < MAXH) { G.players[0].gold -= ECON.heroCost; sel = spawnHero(G, G.players[0], { ...t, x: spot[0], y: spot[1] }, [{ uid: f.units[0].id, count: 10 }], +id, f.id); reveal(G); say(`${sel.name} wraca do gry. „Nie ma ludzi niezastąpionych, są tylko nieprzepłaceni.”`); }
-      if (k === 'close') { closeModal(); renderHud(); renderPanel(); dirty = true; resolve(); return; }
+      if (k === 'close') { inTown = null; tune(); closeModal(); renderHud(); renderPanel(); dirty = true; resolve(); return; }
       renderHud(); renderPanel(); draw();
     };
     draw();
