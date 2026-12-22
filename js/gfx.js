@@ -510,7 +510,6 @@ function drawTown(pt, f, color) {
     const { r, e, poly, l } = pt;
     const win = (x0, y0, cols, rows, dx, dy, k, w = 3, h = 3) => { for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) r(x0 + i * dx, y0 + j * dy, w, h, (i * 7 + j * 3) % 5 === 0 ? 'yellow' : k); };
     const flag = (x, y) => { l(x, y, x, y - 12, 'gray'); poly([[x + 1, y - 12], [x + 10, y - 10], [x + 1, y - 7]], color); };
-    e(32, 60, 30, 4, 'dgreen');
     switch (f.town) {
       case 'prl': // blok z wielkiej płyty + kiosk
         r(6, 14, 44, 46, 'lgray'); for (let y = 16; y < 58; y += 7) r(6, y + 5, 44, 1, 'gray'); for (let x = 6; x < 50; x += 11) r(x, 14, 1, 46, 'gray');
@@ -600,7 +599,7 @@ export function objSprite(type, color, S = 2) {
   return make('o' + type + (color || ''), 36, 32, pt => {
     const { r, e, l, p, poly } = pt;
     const wet = type === 'boat' || type === 'hull' || type === 'flotsam', bx = BOX[type];
-    if (wet) { e(16, 27, 14, 3, 'dblue'); l(5, 28, 10, 28, 'cyan'); l(21, 29, 27, 29, 'cyan'); } else { e(18, 28.5, bx ? 16 : 13, 3.5, 'ddgreen'); e(16, 28, bx ? 13 : 11, 2.5, 'dgreen'); } // cień padający w prawo
+    if (wet) { e(16, 27, 14, 3, 'dblue'); l(5, 28, 10, 28, 'cyan'); l(21, 29, 27, 29, 'cyan'); }
     if (bx) { // boczna ściana i tył dachu (światło z lewej), cokół z chodnikiem
       const [x, y, w, h, wall, roof] = bx, R = x + w, D = 4, U = 2.5;
       r(x - 1, y + h - 1, w + D + 1, 2.5, 'gray'); r(x - 1, y + h - 1, w + 1, 1, 'lgray');
@@ -702,50 +701,76 @@ export function tileMark(color, dense = true, S = 2) {
 
 // ---------- teren mapy: jedno płótno, gładkie przejścia + dithering ----------
 function noise(seed) { let s = seed >>> 0; return () => ((s = Math.imul(s ^ s >>> 15, 2246822507) + 0x9E3779B9 | 0) >>> 0) / 4294967296; }
+// podłoża: [kolor, jaśniejsza łata, ciemniejsza łata, odcień drzew, odcień gór]
+const GROUND = {
+  0: ['#6fae58', '#7bb964', '#64a34f', '#2c6b45', '#7d8794'], 5: ['#e2c890', '#ebd5a4', '#d7ba80', '#7f8a4a', '#b98d5f'],
+  6: ['#dde7ee', '#eaf1f6', '#cddbe5', '#7fa3a8', '#a3b4c6'], 7: ['#b9a656', '#c5b366', '#ab984b', '#b4602c', '#8a7462'],
+};
+// podłoże każdego pola; las, góry, woda i drogi biorą je od najbliższego sąsiada
+export function groundMap(tiles, MW, MH) {
+  const g = new Int8Array(MW * MH).fill(-1), q = [];
+  tiles.forEach((t, i) => { if (GROUND[t]) { g[i] = t; q.push(i); } });
+  for (const i of q) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = i % MW + dx, y = ((i / MW) | 0) + dy, n = y * MW + x; if (x >= 0 && y >= 0 && x < MW && y < MH && g[n] < 0) { g[n] = g[i]; q.push(n); } }
+  return g.map(v => Math.max(0, v));
+}
+// drzewa i góry na mapie: przygaszone odcieniem krainy, bo to tło, a nie cel wyprawy
+export function landDeco(t, v, S, g) {
+  v >>>= 0; // skrót pola po przesunięciu bywa ujemny
+  const key = ['land', t, v % 24, g, S].join(':');
+  if (cache.has(key)) return cache.get(key);
+  const src = t === 'prop' ? propSprite(v % 2 ? 1 : 7, S) : decoSprite(t, t === 3 ? v : [0, 1, 3, 4, 6, 7][v % 6], S), c = canvas(src.width, src.height, true), x = c.getContext('2d');
+  x.drawImage(src, 0, 0); x.globalCompositeOperation = 'source-atop'; x.globalAlpha = t === 'prop' ? 0.35 : 0.5; x.fillStyle = GROUND[g][t === 'prop' ? 0 : t === 3 ? 3 : 4]; x.fillRect(0, 0, c.width, c.height);
+  c.S = S; return keep(cache, key, c);
+}
+// jasna obwódka wokół tego, z czym można coś zrobić; kolor mówi, co to jest
+const rims = new WeakMap();
+export function rimmed(img, color) {
+  const m = rims.get(img) || rims.set(img, new Map()).get(img); if (m.has(color)) return m.get(color);
+  const S = img.S || 1, w = Math.max(1, Math.round(S * 1.2)), c = canvas(img.width + 2 * w, img.height + 2 * w, true), x = c.getContext('2d');
+  for (let k = 0; k < 16; k++) x.drawImage(img, w + Math.round(Math.cos(k * Math.PI / 8) * w), w + Math.round(Math.sin(k * Math.PI / 8) * w));
+  x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height); x.globalCompositeOperation = 'source-over'; x.drawImage(img, w, w);
+  c.S = S; c.rim = w / S; return keep(m, color, c);
+}
 export function renderTerrain(tiles, MW, MH, seed = 1, S = 2) {
   const W = MW * TS, H = MH * TS, c = canvas(W * S, H * S), x = c.getContext('2d'), rnd = noise(seed);
   c.S = S; x.scale(S, S);
   const tile = (i) => tiles[i];
-  // trawa: łaty jaśniejszej i ciemniejszej zieleni
-  x.fillStyle = '#4c9a45'; x.fillRect(0, 0, W, H);
-  x.filter = `blur(${10 * S}px)`;
+  // podłoża krain: spokojne, jasne kolory bez ditheringu, żeby obiekty odcinały się od tła
+  const base = groundMap(tiles, MW, MH);
+  x.fillStyle = GROUND[0][0]; x.fillRect(0, 0, W, H);
   // filtr rozmycia liczy się przy każdym rysowaniu osobno — kształty jednego koloru idą jedną ścieżką (start gry: z ~20 s do ułamka sekundy)
-  const light = new Path2D(), dark = new Path2D();
-  for (let i = 0; i < MW * MH / 2; i++) { const pth = rnd() < 0.5 ? light : dark, X = rnd() * W, Y = rnd() * H, R = 10 + rnd() * 26; pth.moveTo(X + R, Y); pth.arc(X, Y, R, 0, 7); }
-  x.fillStyle = '#5fb24c'; x.fill(light); x.fillStyle = '#3c8346'; x.fill(dark);
-  // droga przez pustynię leży na piasku, nie na trawie
-  const sandy = i => tiles[i] === 1 && [1, -1, MW, -MW].filter(d => tiles[i + d] === 5).length > 0 && ![1, -1, MW, -MW].some(d => tiles[i + d] === 0);
+  for (const g of [7, 5, 6]) { x.filter = `blur(${4 * S}px)`; x.fillStyle = GROUND[g][0]; const pth = new Path2D(); for (let i = 0; i < MW * MH; i++) if (base[i] === g) pth.rect(i % MW * TS - 2, ((i / MW) | 0) * TS - 2, TS + 4, TS + 4); x.fill(pth); }
+  x.filter = `blur(${10 * S}px)`; // łagodne łaty światła i cienia
+  for (const g of [0, 5, 6, 7]) for (const k of [1, 2]) { const pth = new Path2D(); for (let i = 0; i < MW * MH; i++) if (base[i] === g && rnd() < 0.22) { const X = (i % MW + rnd()) * TS, Y = (((i / MW) | 0) + rnd()) * TS, R = 10 + rnd() * 16; pth.moveTo(X + R, Y); pth.arc(X, Y, R, 0, 7); } x.fillStyle = GROUND[g][k]; x.fill(pth); }
   // piasek, potem woda z piaszczystym brzegiem, droga
   const layer = (type, color, grow, blur) => {
     x.filter = `blur(${blur * S}px)`; x.fillStyle = color; const pth = new Path2D();
     const jr = noise(seed + type * 101); // woda: zlepek kół o losowym promieniu — brzeg nieregularny zamiast kratki
-    for (let i = 0; i < MW * MH; i++) if (tile(i) === type || (type === 5 && sandy(i))) { const tx = i % MW, ty = (i / MW) | 0;
+    for (let i = 0; i < MW * MH; i++) if (tile(i) === type) { const tx = i % MW, ty = (i / MW) | 0;
       if (type !== 2) { pth.rect(tx * TS - grow, ty * TS - grow, TS + 2 * grow, TS + 2 * grow); continue; }
-      for (let k = 0; k < 3; k++) { const X = tx * TS + 16 + (k ? jr() * 24 - 12 : 0), Y = ty * TS + 16 + (k ? jr() * 24 - 12 : 0), R = Math.max(2, (k ? 10 : 20) + grow + jr() * 5); pth.moveTo(X + R, Y); pth.arc(X, Y, R, 0, 7); } }
+      for (let k = 0; k < 3; k++) { const X = tx * TS + 16 + (k ? jr() * 16 - 8 : 0), Y = ty * TS + 16 + (k ? jr() * 16 - 8 : 0), R = Math.max(2, (k ? 9 : 19) + grow + jr() * 3); pth.moveTo(X + R, Y); pth.arc(X, Y, R, 0, 7); } }
     x.fill(pth);
   };
-  layer(3, '#2f6a3c', 7, 9); layer(3, '#22553a', -2, 10); // runo leśne pod drzewami
-  layer(4, '#8a8274', 6, 7); layer(4, '#6a6670', -3, 10); // skaliste podłoże gór
-  layer(5, '#d9b57a', 4, 6);
-  layer(2, '#c9a86e', 7, 9);
-  layer(2, '#3d9bd0', 3, 10); layer(2, '#3d9bd0', 0, 6); // płycizna, zaokrąglone rogi
+  x.globalAlpha = 0.72; layer(3, '#1f4a35', 2, 7); layer(4, '#55586a', 2, 7); x.globalAlpha = 1; // cień pod lasem i górami: od razu widać, gdzie się nie wejdzie
+  layer(2, '#d8bd86', 5, 5);
+  layer(2, '#4fa3d1', 0, 4); // płycizna, zaokrąglone rogi
   layer(2, '#2a6fa8', -5, 9);
   layer(2, '#16508a', -10, 12); // głębia
   x.filter = 'none';
   // drogi: linie między sąsiednimi polami drogi
-  x.lineCap = 'round'; x.strokeStyle = '#9a6a45'; x.lineWidth = 16; x.filter = `blur(${2 * S}px)`;
+  x.lineCap = 'round'; x.strokeStyle = '#6f4c33'; x.lineWidth = 19; x.filter = `blur(${1 * S}px)`;
   const road = new Path2D(), knots = new Path2D(), inner = new Path2D();
   for (let i = 0; i < MW * MH; i++) if (tile(i) === 1) {
     const tx = i % MW, ty = (i / MW) | 0;
-    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { const nx = tx + dx, ny = ty + dy; if (nx < MW && ny >= 0 && ny < MH && tiles[ny * MW + nx] === 1) { road.moveTo(tx * TS + 16, ty * TS + 16); road.lineTo(nx * TS + 16, ny * TS + 16); if (dx + dy === 1 && dx * dy === 0) { inner.moveTo(tx * TS + 16, ty * TS + 16); inner.lineTo(nx * TS + 16, ny * TS + 16); } } }
+    for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { const nx = tx + dx, ny = ty + dy; if (nx < MW && ny >= 0 && ny < MH && tiles[ny * MW + nx] === 1 && !(dx && dy && (tiles[ty * MW + nx] === 1 || tiles[ny * MW + tx] === 1))) { road.moveTo(tx * TS + 16, ty * TS + 16); road.lineTo(nx * TS + 16, ny * TS + 16); if (dx + dy === 1 && dx * dy === 0) { inner.moveTo(tx * TS + 16, ty * TS + 16); inner.lineTo(nx * TS + 16, ny * TS + 16); } } }
     knots.moveTo(tx * TS + 24, ty * TS + 16); knots.arc(tx * TS + 16, ty * TS + 16, 8, 0, 7);
   }
-  x.stroke(road); x.fillStyle = '#9a6a45'; x.fill(knots);
-  x.strokeStyle = '#b8845a'; x.lineWidth = 6; x.stroke(inner);
+  x.stroke(road); x.strokeStyle = x.fillStyle = '#b98d62'; x.lineWidth = 15; x.stroke(road); x.fill(knots); // jasna droga z ciemną krawędzią
+  x.strokeStyle = '#cba47a'; x.lineWidth = 5; x.stroke(inner);
   x.filter = 'none';
   // faktura: drobny szum jasności
   const img = x.getImageData(0, 0, W * S, H * S), d = img.data;
-  for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * 16; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * 7; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
   x.putImageData(img, 0, 0);
   { // piana przy brzegu: piksele wody stykające się z lądem (pierścień 1 pełny, pierścień 2 w szachownicę)
     const im = x.getImageData(0, 0, W * S, H * S), q = im.data, WW = W * S, HH = H * S, wet = new Uint8Array(WW * HH);
@@ -758,14 +783,12 @@ export function renderTerrain(tiles, MW, MH, seed = 1, S = 2) {
     }
     x.putImageData(im, 0, 0);
   }
-  quantize(x, W * S, H * S);
-  x.setTransform(1, 0, 0, 1, 0, 0); x.scale(S, S);
-  // detale w kolorach palety: kępki trawy, kwiatki, fale
+  // drobne detale: kępki trawy i fale
   for (let i = 0; i < MW * MH; i++) {
     const tx = i % MW, ty = (i / MW) | 0, t = tile(i);
     for (let k = 0; k < 3; k++) {
       const px = tx * TS + Math.floor(rnd() * 28) + 2, py = ty * TS + Math.floor(rnd() * 28) + 2;
-      if (t === 0 || t === 3 || t === 4) tuft(x, px, py, S, rnd);
+      if (t === 0 && k === 0 && rnd() < 0.4) { x.globalAlpha = 0.5; tuft(x, px, py, S, rnd); x.globalAlpha = 1; }
       if (t === 2 && rnd() < 0.5 && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => tile((ty + dy) * MW + tx + dx) === 2)) { // zmarszczki z dala od brzegu
         x.fillStyle = PAL.blue; x.fillRect(px, py, 2, 1); x.fillRect(px + 2, py - 1, 3, 1); x.fillRect(px + 5, py, 2, 1); x.fillStyle = PAL.cyan; x.fillRect(px + 2, py - 1, 1.5, 1); }
     }
@@ -804,7 +827,7 @@ function tuft(x, px, py, S, rnd) {
 // [góra, dół, ciemne łaty, siatka, kępki, jasne łaty, scenografia za polem: drzewa / góry]
 const FIELD = {
   grass: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1, '#6cbb52', 'trees'], forest: ['#3e7a3a', '#2e5f33', '#264f2c', 'dgreen', 1, '#4f8e42', 'forest'], sand: ['#d9b57a', '#c49a62', '#b98c58', 'brown', 0.3, '#e8c88e', 'dunes'],
-  road: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1, '#6cbb52', 'trees'], water: ['#be8a5a', '#a8744a', '#9a6a44', 'dbrown', 0, '#c99a68', null], rocky: ['#7a8a6a', '#5f6e56', '#4f5c48', 'dgray', 0.4, '#8c9c7a', 'mountains'], town: ['#8b9bb4', '#6f7f99', '#5a6988', 'dgray', 0, '#9aaac2', null],
+  road: ['#5aa84a', '#468f47', '#3d8546', 'dgreen', 1, '#6cbb52', 'trees'], water: ['#be8a5a', '#a8744a', '#9a6a44', 'dbrown', 0, '#c99a68', null], snow: ['#dde7ee', '#c3d2de', '#b4c5d3', 'gray', 0.2, '#eef4f8', 'mountains'], steppe: ['#b9a656', '#a08d45', '#94813d', 'dbrown', 0.4, '#c9b86c', 'trees'], rocky: ['#7a8a6a', '#5f6e56', '#4f5c48', 'dgray', 0.4, '#8c9c7a', 'mountains'], town: ['#8b9bb4', '#6f7f99', '#5a6988', 'dgray', 0, '#9aaac2', null],
 };
 export function renderField(cols, rows, seed = 1, S = 2, top = 0, side = 0, theme = 'grass') {
   const W = (cols + 0.5) * TS + 2 * side, H = (rows - 1) * HEX.ry + 2 * HEX.hh + top, c = canvas(W * S, H * S), x = c.getContext('2d'), rnd = noise(seed), F = FIELD[theme] || FIELD.grass;

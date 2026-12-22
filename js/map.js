@@ -6,7 +6,7 @@ import { makeLayout } from './layout.js';
 
 export let MW = 36, MH = 28; // rozmiar mapy ustawiany przy nowej grze / wczytaniu
 export function setSize(w, h) { MW = w; MH = h; }
-const PASS = new Set([0, 1, 5]);
+export const PASS = new Set([0, 1, 5, 6, 7]); // trawa, droga, piasek, śnieg, step
 const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 export const PCOL = ['#e43b44', '#0099db', '#63c74d', '#feae34']; // kolory flag graczy (różne od frakcji)
 
@@ -33,7 +33,7 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     const town = { id: G.nextId++, owner: i, fid, x, y, name: f.capital, built: { d1: 1, tavern: 1 }, pool: {}, garrison: [], builtToday: false, spells: [1, 2, 3].flatMap(l => SPELLS.filter(q => q.level === l && !q.adv).sort(() => r() - 0.5).slice(0, l === 3 ? 1 : 2).map(q => q.id)) };
     for (const u of f.units.slice(0, 1)) town.pool[u.id] = u.growth;
     G.towns.push(town);
-    townBlock(x, y).forEach(([bx, by]) => { set(bx, by, 0); G.blockedTiles.add(bx + ',' + by); });
+    townBlock(x, y).forEach(([bx, by]) => { G.blockedTiles.add(bx + ',' + by); });
     set(x, y, 1);
     spawnHero(G, p, town, [{ uid: f.units[0].id, count: 18 }, { uid: f.units[1].id, count: 6 }], p.lid);
   });
@@ -43,11 +43,12 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
   const names = NEUTRAL_NAMES.slice(0, 8).sort(() => r() - 0.5);
   L.neutral.forEach((z, k) => addNeutralTown(G, L.hubs[z].x, L.hubs[z].y, names[k], r));
   const open = (x, y) => passable(G, x, y) && !thingAt(G, x, y);
+  // czy pola tworzą jedną całość (sąsiadują bokiem albo rogiem)
+  const ringed = ring => { const seen = ring.slice(0, 1); for (const a of seen) for (const q of ring) if (!seen.includes(q) && Math.abs(q % MW - a % MW) < 2 && Math.abs(((q / MW) | 0) - ((a / MW) | 0)) < 2) seen.push(q); return seen.length === ring.length; };
   // pole wolno zastawić, gdy wolne pola dookoła nadal tworzą jedną całość: obiekt niczego nie zamyka
   const harmless = (x, y) => {
     const ring = D8.map(([dx, dy]) => [x + dx, y + dy]).filter(([a, b]) => open(a, b)); if (ring.length < 3) return false;
-    const seen = [ring[0]]; for (const [a, b] of seen) for (const q of ring) if (!seen.includes(q) && Math.abs(q[0] - a) < 2 && Math.abs(q[1] - b) < 2) seen.push(q);
-    return seen.length === ring.length;
+    return ringed(ring.map(([a, b]) => b * MW + a));
   };
   // tylko pola osiągalne z pierwszego miasta są przechodnie; większe jeziora przy lądzie dostają stocznię, ich wyspy zostają
   const land = flood(G, G.towns[0].x, G.towns[0].y), reach = new Set(land), sea = new Set(), lakes = [], keep = new Set();
@@ -97,7 +98,10 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     place({ type: 'mine', mine: 'betoniarnia', owner: -1, guard: 0.6 }, [z]); place({ type: 'mine', mine: 'kiosk', owner: -1, guard: 0.6 }, [z]);
     res(0, [z]); res(1, [z]); place({ type: 'gold', amount: 700 }, [z]); place({ type: 'chest', amount: 1000, guard: 0.8 }, [z]); site('mlyn', { res: 'beton' }, [z]);
   }
-  for (const [x, y] of L.islands) if (reach.has(y * MW + x)) { const a = r() < 0.5; add(x, y, a ? { type: 'mine', mine: 'zappka', owner: -1 } : { type: 'chest', amount: 2000 }).guard = guard(x, y, 1); } // wyspy: nagroda dla żeglarzy
+  for (const { x, y, big } of L.islands) if (reach.has(y * MW + x)) { // wyspy: nagroda na środku, dokoła wolny brzeg do lądowania
+    const mine = { type: 'mine', mine: 'zappka', owner: -1 }, chest = { type: 'chest', amount: 2000 };
+    if (big) { add(x - 1, y, mine).guard = guard(x, y, 1); add(x + 1, y, chest); } else add(x, y, r() < 0.5 ? mine : chest).guard = guard(x, y, 1);
+  }
   for (let i = 0; i < 6; i++) site('obelisk');
   const left = () => cells[wild[Math.floor(r() * wild.length)]].filter(([x, y]) => open(x, y));
   { let c = []; for (let i = 0; i < 20 && !c.length; i++) c = left(); const [gx, gy] = c[Math.floor(r() * c.length)] ?? [G.towns[0].x, G.towns[0].y + 2]; G.grail = { x: gx, y: gy, found: false }; for (const l of cells) { const i = l.findIndex(q => q[0] === gx && q[1] === gy); if (i >= 0) l.splice(i, 1); } } // zakopany skarb (pole bez obiektu)
@@ -127,15 +131,25 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
   const spell = () => { const pool = SPELLS.filter(q => q.level <= 2); return pool[Math.floor(r() * pool.length)].id; };
   const extra = ['silownia', 'kurs', 'dotacje', 'sondaz', 'coach', 'kapliczka', 'fontanna', 'grill', 'mlyn', 'ring', 'drzewo', 'rowery', 'coach', 'silownia', 'kurs', 'mlyn', 'dotacje', 'sondaz', 'kapliczka', 'fontanna', 'grill', 'coach', 'rowery', 'mlyn'];
   for (const [i, id] of extra.slice(0, Math.round(16 * K)).entries()) site(id, id === 'mlyn' ? { res: RES[i % RES.length].id } : id === 'coach' ? { skill: SKILLS[Math.floor(r() * SKILLS.length)].id } : id === 'kapliczka' ? { spell: spell() } : {});
-  for (const lake of lakes) for (let i = 0; i < 2; i++) { // dryfujące paczki: tylko z łodzi
-    const k = lake[Math.floor(r() * lake.length)], x = k % MW, y = (k / MW) | 0;
-    if (!G.objects.some(o => o.x === x && o.y === y)) G.objects.push({ id: G.nextId++, x, y, type: 'flotsam', amount: 400 + Math.floor(r() * 6) * 100, res: RES[Math.floor(r() * RES.length)].id });
+  // na wodzie: paczki dla żeglarzy i piraci, z odstępem i na otwartej wodzie, żeby nie korkowały cieśnin ani przystani
+  for (const lake of lakes) for (let i = 0; i < 3; i++) {
+    const spots = lake.filter(k => { const x = k % MW, y = (k / MW) | 0, ring = D8.map(([a, b]) => (y + b) * MW + x + a); return !G.objects.some(o => dist(o, x, y) < 2) && ring.filter(n => T[n] === 2).length > 4 && ringed(ring.filter(n => T[n] === 2)); });
+    if (!spots.length) break;
+    const k = spots[Math.floor(r() * spots.length)], x = k % MW, y = (k / MW) | 0, pay = n => ({ type: 'flotsam', amount: n + Math.floor(r() * 6) * 100, res: RES[Math.floor(r() * RES.length)].id });
+    if (i) add(x, y, pay(400)); else add(x, y, r() < 0.5 ? { type: 'monster' } : pay(1500)).guard = guard(x, y, 0.9 + r() * 0.4);
   }
-  for (const lake of lakes) { // piraci: banda na wodzie (bitwa na pokładach) i paczka pod ich strażą
-    const k = lake[Math.floor(r() * lake.length)], x = k % MW, y = (k / MW) | 0;
-    if (G.objects.some(o => o.x === x && o.y === y)) continue;
-    const o = { id: G.nextId++, x, y, ...(r() < 0.5 ? { type: 'monster' } : { type: 'flotsam', amount: 1500 + Math.floor(r() * 6) * 100, res: RES[Math.floor(r() * RES.length)].id }) };
-    o.guard = guard(x, y, 0.9 + r() * 0.4); G.objects.push(o);
+  // puste ślepe zaułki zarastają: za wąskim gardłem coś musi być (obiekt, droga albo zakopany skarb)
+  for (let again = true; again;) {
+    again = false;
+    for (const c of land) {
+      if (T[c] === 1 || !PASS.has(T[c]) || G.objects.some(o => o.y * MW + o.x === c)) continue;
+      const ring = nbr(c).filter(n => PASS.has(T[n]) && !G.blockedTiles.has(n % MW + ',' + ((n / MW) | 0))); if (ringed(ring)) continue;
+      for (const n of ring) {
+        const part = new Set([n]); for (const q of part) { if (part.size > 30) break; for (const m of nbr(q)) if (m !== c && PASS.has(T[m]) && !G.blockedTiles.has(m % MW + ',' + ((m / MW) | 0))) part.add(m); }
+        if (part.size > 30 || [...part].some(q => T[q] === 1 || q === G.grail.y * MW + G.grail.x || G.objects.some(o => dist(o, q % MW, (q / MW) | 0) < 2))) continue;
+        for (const q of part) T[q] = [5, 6].includes(T[q]) ? 4 : 3; again = true; break;
+      }
+    }
   }
   G.fog = new Uint8Array(MW * MH); reveal(G);
   return G;
@@ -179,7 +193,7 @@ export const townBlock = (x, y) => [[x - 1, y - 1], [x, y - 1], [x - 1, y]];
 export function placeTown(G, t, x, y) {
   for (const [bx, by] of townBlock(t.x, t.y)) G.blockedTiles.delete(bx + ',' + by);
   t.x = x; t.y = y; G.tiles[y * MW + x] = 1;
-  for (const [bx, by] of townBlock(x, y)) { G.tiles[by * MW + bx] = 0; G.blockedTiles.add(bx + ',' + by); }
+  for (const [bx, by] of townBlock(x, y)) { if (!PASS.has(G.tiles[by * MW + bx])) G.tiles[by * MW + bx] = 0; G.blockedTiles.add(bx + ',' + by); }
 }
 export function addNeutralTown(G, x, y, name, r = Math.random, fid = FACTIONS[Math.floor(r() * FACTIONS.length)].id) {
   const f = FMAP[fid], neutral = G.players.find(p => p.neutral);
@@ -440,7 +454,7 @@ async function fight(G, h, def) {
   }
   // teren pola bitwy: z okolicy miejsca starcia (las, piasek, droga, skały, miasto)
   const bx = def.obj.x, by = def.obj.y, cnt = t => { let n = 0; for (let y = by - 2; y <= by + 2; y++) for (let x = bx - 2; x <= bx + 2; x++) if (x >= 0 && y >= 0 && x < MW && y < MH && G.tiles[y * MW + x] === t) n++; return n; };
-  const terrain = def.kind === 'town' ? 'town' : isWater(G, bx, by) || h.boat ? 'water' : cnt(3) >= 7 ? 'forest' : cnt(4) >= 6 ? 'rocky' : G.tiles[by * MW + bx] === 5 || cnt(5) >= 8 ? 'sand' : G.tiles[by * MW + bx] === 1 ? 'road' : 'grass';
+  const terrain = def.kind === 'town' ? 'town' : isWater(G, bx, by) || h.boat ? 'water' : cnt(3) >= 7 ? 'forest' : cnt(4) >= 6 ? 'rocky' : G.tiles[by * MW + bx] === 5 || cnt(5) >= 8 ? 'sand' : G.tiles[by * MW + bx] === 6 || cnt(6) >= 8 ? 'snow' : G.tiles[by * MW + bx] === 7 || cnt(7) >= 8 ? 'steppe' : G.tiles[by * MW + bx] === 1 ? 'road' : 'grass';
   if (terrain === 'water') for (const s of [attSide, defSide]) if (s.hero) s.hero = { ...s.hero, machines: {} }; // na łodzi nie ma miejsca na machiny
   const res = await G.hooks.battle({ terrain, sides: [attSide, defSide], siege, seed: Math.floor(G.r() * 1e9), place: def.kind === 'town' ? def.obj.name : null });
   // strajk i fundusze działają też na mapie

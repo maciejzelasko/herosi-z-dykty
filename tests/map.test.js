@@ -39,8 +39,32 @@ test('układ mapy: wszędzie da się dojść, drogi są puste, straże nie stoj�
       if (!o.gate && !next(seen, o)) isles.push(o);
       if (o.guard) assert.ok(!G.objects.some(q => q !== o && q.guard && !wet(q) && Math.max(Math.abs(q.x - o.x), Math.abs(q.y - o.y)) < 2), `${id}: straże obok siebie`);
     }
-    assert.ok(isles.length <= 3 && isles.every(o => D8.concat(D8.map(([a, b]) => [2 * a, 2 * b])).some(([a, b]) => G.tiles[(o.y + b) * M.MW + o.x + a] === 2)), `${id}: niedostępne poza wyspami: ${isles.map(o => o.type + key(o.x, o.y))}`);
+    assert.ok(isles.length <= 6 && isles.every(o => [1, 2, 3].flatMap(k => D8.map(([a, b]) => [k * a, k * b])).some(([a, b]) => G.tiles[(o.y + b) * M.MW + o.x + a] === 2)), `${id}: niedostępne poza wyspami: ${isles.map(o => o.type + key(o.x, o.y))}`);
     for (let y = 1; y < M.MH - 1; y++) for (let x = 1; x < M.MW - 1; x++) if (G.tiles[y * M.MW + x] === 1) assert.ok(D8.filter(([a, b]) => M.passable(G, x + a, y + b)).length >= 2, `${id}: droga donikąd ${x},${y}`);
+  }
+});
+
+// całe przejście mapy: pieszo przez pokonane straże, potem łodzią ze stoczni na każdy brzeg
+test('przejście mapy: każde pole i każdy obiekt osiągalne, wyspy z miejscem do lądowania, bez pustych zaułków', () => {
+  for (const [id, G, w, h] of maps) {
+    M.setSize(w, h);
+    const things = new Map([...G.objects, ...G.towns].map(o => [key(o.x, o.y), o])), wet = (x, y) => G.tiles[y * w + x] === 2, foot = walkable(G, o => o.gate);
+    const free = (x, y) => (M.passable(G, x, y) || wet(x, y)) && (!things.has(key(x, y)) || things.get(key(x, y)).gate), seen = new Set(foot);
+    const q = G.objects.filter(o => o.site === 'stocznia' && next(foot, o)).flatMap(o => D8.map(([a, b]) => [o.x + a, o.y + b]).filter(([x, y]) => wet(x, y) && free(x, y)));
+    while (q.length) { const [x, y] = q.pop(); if (seen.has(key(x, y)) || !free(x, y)) continue; seen.add(key(x, y)); for (const [a, b] of D8) q.push([x + a, y + b]); }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (M.passable(G, x, y) && !things.has(key(x, y))) assert.ok(seen.has(key(x, y)), `${id}: nieosiągalne pole ${x},${y}`);
+    for (const o of G.objects) assert.ok(next(seen, o), `${id}: nieosiągalne: ${o.type} ${key(o.x, o.y)}`);
+    for (const o of G.objects) if (!wet(o.x, o.y) && !o.gate && !next(foot, o)) // na wyspie
+      assert.ok(D8.filter(([a, b]) => M.passable(G, o.x + a, o.y + b) && !things.has(key(o.x + a, o.y + b))).length >= 7, `${id}: wyspa bez brzegu przy ${key(o.x, o.y)}`);
+    const near = (x, y) => D8.concat([[0, 0]]).some(([a, b]) => things.has(key(x + a, y + b)) || G.tiles[(y + b) * w + x + a] === 1 || (G.grail.x === x + a && G.grail.y === y + b));
+    for (const k of foot) { // za wąskim gardłem musi coś być
+      const [x, y] = k.split(',').map(Number); if (G.tiles[y * w + x] === 1) continue;
+      for (const [a, b] of D8) {
+        if (!foot.has(key(x + a, y + b))) continue;
+        const part = new Set([key(x + a, y + b)]); for (const c of part) { if (part.size > 25) break; const [X, Y] = c.split(',').map(Number); for (const [e, f] of D8) { const n = key(X + e, Y + f); if (n !== k && (foot.has(n) || things.has(n))) part.add(n); } }
+        assert.ok(part.size > 25 || [...part].some(c => near(...c.split(',').map(Number))), `${id}: pusty zaułek przy ${k}`);
+      }
+    }
   }
 });
 

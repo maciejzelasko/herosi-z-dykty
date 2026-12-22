@@ -3,8 +3,8 @@ import { SKILLS, SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, goalDesc, CAMPAIGN, G
 import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js';
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
-import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
-import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero, heroBaseMp, makeGuard, placeTown, addNeutralTown, townBlock, NEUTRAL_NAMES } from './map.js';
+import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, groundMap, landDeco, rimmed, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
+import { PASS, MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero, heroBaseMp, makeGuard, placeTown, addNeutralTown, townBlock, NEUTRAL_NAMES } from './map.js';
 import { testBalansu } from './balance.js';
 
 const $ = s => document.querySelector(s);
@@ -148,7 +148,7 @@ function briefing() {
     <div class="quote">${esc(f.leaders[chosenLid].quote)}</div>
     <p><span class="tag">Cel: ${esc(GOALS[goal].name)}</span> ${esc(GOALS[goal].desc)}</p>
     <p class="muted">Misja: zachowaj stolicę <b>${esc(f.capital)}</b> i zdobądź stolice wszystkich rywali. Kopalnie dają złoto i surowce (🧱 beton, ⛽ paliwo, 👍 lajki) potrzebne do budowy i najsilniejszych jednostek. Co tydzień nowi rekruci i wydarzenie tygodnia. Prawy przycisk (albo przytrzymanie) pokazuje szczegóły jednostki.</p>
-    <p class="muted keys">Klawisze: spacja — koniec dnia, H — następny bohater, M — marsz po trasie, T — miasto, K — królestwo, S — zapis, strzałki — kamera, X — tempo. W bitwie: spacja — obrona, W — czekaj, C — czary, A — auto.</p>
+    <p class="muted keys">Klawisze: spacja — koniec dnia, H — następny bohater, M — marsz po trasie, N — nazwy obiektów, T — miasto, K — królestwo, S — zapis, strzałki — kamera, X — tempo. W bitwie: spacja — obrona, W — czekaj, C — czary, A — auto.</p>
     <h3>Jednostki</h3><div class="list">${units}</div>
     <div class="row"><button data-a="back">◀ Wróć</button><span class="sep"></span><button class="main" data-a="start">Do boju!</button></div>`,
   a => { if (a === 'back') menu(); if (a === 'start') start(); if (a.startsWith('l:')) { chosenLid = +a.slice(2); briefing(); } });
@@ -195,10 +195,10 @@ function missionBriefing(i) {
 }
 
 // ---------- edytor map: malowanie terenu i stawianie obiektów na wygenerowanej mapie ----------
-const MAPKEY = 'herosi-mapa', LAND = [0, 1, 5];
+const MAPKEY = 'herosi-mapa', LAND = [...PASS];
 let ED = null, edBake = 0;
 const edN = {}, edCycle = k => (edN[k] = (edN[k] || 0) + 1) - 1;
-const ETERR = [[0, '🌿 Trawa'], [1, '🟫 Droga'], [5, '🏜 Piasek'], [2, '🌊 Woda'], [3, '🌲 Las'], [4, '⛰ Góry']];
+const ETERR = [[0, '🌿 Trawa'], [1, '🟫 Droga'], [5, '🏜 Piasek'], [6, '❄️ Śnieg'], [7, '🍂 Step'], [2, '🌊 Woda'], [3, '🌲 Las'], [4, '⛰ Góry']];
 const EOBJ = [ // [id, nazwa, (x, y) => obiekt, na wodzie?]
   ['gold', '💰 Złoto', () => ({ type: 'gold', amount: 1000 })],
   ['chest', '📦 Skrzynia', (x, y) => ({ type: 'chest', amount: 1500, guard: makeGuard(G, x, y, 1.1) })],
@@ -258,7 +258,7 @@ function edTap(x, y) {
   } else {
     const def = EOBJ.find(e => e[0] === t);
     if (fixed || obj) return say('Pole zajęte.');
-    if (def[3] ? G.tiles[i] !== 2 : !LAND.includes(G.tiles[i])) return say(def[3] ? 'To stawia się na wodzie.' : 'To stawia się na lądzie (trawa, droga, piasek).');
+    if (def[3] ? G.tiles[i] !== 2 : !LAND.includes(G.tiles[i])) return say(def[3] ? 'To stawia się na wodzie.' : 'To stawia się na lądzie (trawa, droga, piasek, śnieg, step).');
     const o = def[2](x, y); if (!o) return say('Wszystkie artefakty już leżą na mapie.');
     G.objects.push({ id: G.nextId++, x, y, ...o });
   }
@@ -296,7 +296,7 @@ function edTown(t, x, y, town, hero) {
   } else {
     const tw = G.towns.find(q => q.x === x && q.y === y);
     if (tw) { if (tw.owner !== p.owner || G.heroes.some(h => h !== p && h.x === x && h.y === y)) return say('Bohater wejdzie tylko do własnego, pustego miasta.'); }
-    else if (!edFree(x, y, p) || G.tiles[y * MW + x] === 3 || G.blockedTiles.has(x + ',' + y)) return say('Bohater stanie tylko na wolnej trawie, drodze albo piasku.');
+    else if (!edFree(x, y, p) || G.tiles[y * MW + x] === 3 || G.blockedTiles.has(x + ',' + y)) return say('Bohater stanie tylko na wolnym lądzie.');
     p.x = x; p.y = y;
   }
   edRebake(); renderHud(); say(`${p.name}: nowe miejsce ${x}, ${y}.`);
@@ -352,23 +352,23 @@ function bakeTerrain() {
     const busy = new Set([...G.objects, ...G.towns].flatMap(o => [o.x + ',' + o.y, (o.x - 1) + ',' + o.y, o.x + ',' + (o.y - 1), (o.x - 1) + ',' + (o.y - 1)]));
     for (let y = 1; y < MH - 1; y++) for (let tx = 1; tx < MW - 1; tx++) {
       const v = hash(tx * 3, y * 5), t = G.tiles[y * MW + tx];
-      if ((t === 0 || t === 5) && passable(G, tx, y) && !busy.has(tx + ',' + y) && v % 100 < 9) {
-        const nearRoad = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => G.tiles[(y + dy) * MW + tx + dx] === 1);
-        blit(x, propSprite(nearRoad && v % 3 === 0 ? 6 + (v >> 8) % 4 * 8 : (v >> 6) % 8 === 6 ? 7 : (v >> 6) % 8, G.terrain.S), tx * T - 1, y * T - 1);
-      }
+      if (LAND.includes(t) && t !== 1 && passable(G, tx, y) && !busy.has(tx + ',' + y) && v % 100 < 6) blit(x, landDeco('prop', v >> 6, G.terrain.S, t), tx * T - 1, y * T - 1); // tylko kamyki i kwiaty: ozdoba nie może udawać obiektu
     }
     // las: dwa drzewa na pole, góry: masyw zachodzący na sąsiadów; rysowane od góry, żeby bliższe przykrywały dalsze
-    const deco = [], done = new Set();
+    const deco = [], done = new Set(), land = groundMap(G.tiles, MW, MH), S = G.terrain.S;
+    // pod wolnym polem drzewa i góry są niższe, żeby go nie zasłaniały
+    const put = (z, img, dx, dy, k) => deco.push([z, img, dx + img.width / S * (1 - k) / 2, dy + img.height / S * (1 - k), k]);
     for (let y = 0; y < MH; y++) for (let tx = 0; tx < MW; tx++) {
       const t = G.tiles[y * MW + tx], v = hash(tx, y), j = n => (v >> n) % 5 - 2;
-      if (t === 3) { deco.push([y * T + 14 + j(4), decoSprite(3, v, G.terrain.S), tx * T - 3 + j(8), y * T - 20 + j(4)]); deco.push([y * T + 24 + j(12), decoSprite(3, v >> 3, G.terrain.S), tx * T + 11 + j(16), y * T - 10 + j(12)]); }
+      const g = land[y * MW + tx], low = y && LAND.includes(G.tiles[(y - 1) * MW + tx]) ? 0.72 : 1;
+      if (t === 3) { put(y * T + 14 + j(4), landDeco(3, v, S, g), tx * T - 3 + j(8), y * T - 18 + j(4), low); put(y * T + 24 + j(12), landDeco(3, v >> 3, S, g), tx * T + 9 + j(16), y * T - 8 + j(12), low); put(y * T + 18 + j(6), landDeco(3, v >> 5, S, g), tx * T + 5 + j(10), y * T - 13 + j(2), low); }
       if (t === 4 && !done.has(y * MW + tx)) {
         const blk = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]) => (y + dy) * MW + tx + dx);
-        if (v % 3 && tx < MW - 1 && y < MH - 1 && blk.every(i => G.tiles[i] === 4 && !done.has(i))) { blk.forEach(i => done.add(i)); deco.push([y * T + 50, decoSprite('big', v, G.terrain.S), tx * T - 8 + j(8), y * T - 12 + j(4)]); } // masyw na 2×2 pola
-        else deco.push([y * T + 20, decoSprite(4, v, G.terrain.S), tx * T - 9 + j(8), y * T - 16 + j(4)]);
+        if (low === 1 && v % 3 && tx < MW - 1 && y < MH - 1 && blk.every(i => G.tiles[i] === 4 && !done.has(i))) { blk.forEach(i => done.add(i)); put(y * T + 50, landDeco('big', v >> 2, S, g), tx * T - 8 + j(8), y * T - 6 + j(4), 0.92); } // masyw na 2×2 pola
+        else put(y * T + 20, landDeco(4, v >> 2, S, g), tx * T - 9 + j(8), y * T - 14 + j(4), low * 0.92);
       }
     }
-    deco.sort((a, b) => a[0] - b[0]).forEach(([, img, dx, dy]) => blit(x, img, dx, dy)); }
+    deco.sort((a, b) => a[0] - b[0]).forEach(([, img, dx, dy, k]) => blit(x, img, dx, dy, k)); }
   G.terrain.addEventListener?.('contextrestored', () => { if (G) { bakeTerrain(); dirty = true; } });
 }
 function enterGame() {
@@ -418,6 +418,8 @@ function march(h, a, ms) {
   const b = { x: h.x, y: h.y }, face = b.x < a.x ? true : b.x > a.x ? false : HV.get(h)?.face, t0 = performance.now();
   return new Promise(res => { const f = () => { const k = Math.min(1, (performance.now() - t0) / ms); HV.set(h, k < 1 ? { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, face, k } : { face }); dirty = true; if (k < 1) requestAnimationFrame(f); else res(); }; f(); });
 }
+const RIM = { foe: '#1a1026', site: '#ffffff', loot: '#fee761' }; // obwódki: wróg, budynek, do zabrania
+let names = false; // podpisy obiektów (N)
 function drawMap() {
   pc.setTransform(RES, 0, 0, RES, 0, 0); pc.imageSmoothingEnabled = false;
   pc.fillStyle = PAL.black; pc.fillRect(0, 0, V.lw, V.lh);
@@ -434,29 +436,39 @@ function drawMap() {
   // obiekty, miasta i bohaterowie w kolejności od góry (głębia)
   const items = [];
   const seen = (x, y) => !G.fog || G.fog[y * MW + x];
+  const shade = (x, y, rx) => { pc.globalAlpha = 0.3; pc.fillStyle = PAL.black; pc.beginPath(); pc.ellipse(x + 3, y, rx, rx * 0.28, 0, 0, 7); pc.fill(); pc.globalAlpha = 1; };
+  // sprite z obwódką w skali k, zakotwiczony środkiem dołu
+  const put = (img, x, y, k, rim) => { const s = rim ? rimmed(img, rim) : img, w = s.width / s.S * k, h = s.height / s.S * k; pc.imageSmoothingEnabled = k !== 1; pc.drawImage(s, x - w / 2, y - h + (s.rim || 0) * k, w, h); pc.imageSmoothingEnabled = false; };
   for (const o of G.objects) if (seen(o.x, o.y)) items.push([o.y, () => {
-    if (o.type === 'monster') { const wet = G.tiles[o.y * MW + o.x] === 2; if (!wet) blit(pc, shadowSprite(RES), o.x * T - cx + 3, o.y * T - cy + 25); const fl = !(sel && sel.x > o.x), br = 1 + Math.sin(performance.now() / 600 + o.x * 1.7 + o.y) * 0.035, fx0 = o.x * T - cx + 15, fy0 = o.y * T - cy + 29 - (wet ? 6 : 0); // oddycha i patrzy na wybranego bohatera
-      pc.save(); pc.translate(fx0, fy0); pc.scale(1, br); pc.translate(-fx0, -fy0); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], fl, RES), o.x * T - cx - 1, o.y * T - cy - 3 - (wet ? 6 : 0)); pc.restore(); if (wet) blit(pc, objSprite('hull', null, RES), o.x * T - cx - 1, o.y * T - cy - 1); return; } // piraci w łodzi
-    const s = objSprite(o.type === 'mine' ? o.mine : o.type === 'res' ? 'r_' + o.res : o.type === 'site' ? o.site : o.type, (o.type === 'mine' || o.type === 'agency') && o.owner >= 0 ? G.players[o.owner].color : null, RES);
-    blit(pc, s, o.x * T - cx - 1, o.y * T - cy - 1);
-    const ox = o.x * T - cx - 1, oy = o.y * T - cy - 1, now = performance.now();
+    const now = performance.now(), X = o.x * T - cx + 16, Y = o.y * T - cy + 31, wet = G.tiles[o.y * MW + o.x] === 2;
+    if (o.type === 'monster') { // oddycha i patrzy na wybranego bohatera; straż przejścia jest większa
+      const k = o.gate ? 1.35 : 1.15, br = 1 + Math.sin(now / 600 + o.x * 1.7 + o.y) * 0.035; if (!wet) shade(X, Y - 2, 11 * k);
+      pc.save(); pc.translate(X, Y - (wet ? 8 : 0)); pc.scale(1, br); put(unitSprite(UNITS[o.guard.army[0].uid], !(sel && sel.x > o.x), RES), 0, 0, k, RIM.foe); pc.restore();
+      if (wet) blit(pc, objSprite('hull', null, RES), X - 17, Y - 32); return; // piraci w łodzi
+    }
+    const owned = (o.type === 'mine' || o.type === 'agency') && o.owner >= 0 ? G.players[o.owner].color : null, built = ['mine', 'site', 'bank', 'agency'].includes(o.type), k = built ? 1.4 : 1.1;
+    if (!wet) shade(X, Y - 2, built ? 19 : 11);
+    // obwódka: kolor właściciela, biała = budynek, żółta = do zabrania
+    put(objSprite(o.type === 'mine' ? o.mine : o.type === 'res' ? 'r_' + o.res : o.type === 'site' ? o.site : o.type, owned, RES), X, Y, k, owned || (built ? RIM.site : RIM.loot));
+    pc.save(); pc.translate(X - 17 * k, Y - 32 * k); pc.scale(k, k);
     if (o.site === 'mlyn') { // śmigła wiatraka: cień i obrys, potem białe łopaty
-      const a0 = now / 900, hx = ox + 16, hy = oy + 9;
+      const a0 = now / 900, hx = 16, hy = 9;
       for (const [col, lw] of [[PAL.black, 3.2], [PAL.white, 1.8]]) { pc.strokeStyle = col; pc.lineWidth = lw; pc.beginPath(); for (let k = 0; k < 4; k++) { const a = a0 + k * Math.PI / 2; pc.moveTo(hx, hy); pc.lineTo(hx + Math.cos(a) * 12, hy + Math.sin(a) * 12); } pc.stroke(); }
       pc.fillStyle = PAL.dgray; pc.fillRect(hx - 1, hy - 1, 2, 2);
     }
     const smoke = o.mine === 'betoniarnia' ? [21, 0] : o.mine === 'trolle' ? [16, 0] : o.site === 'grill' ? [16, 6] : null;
     if (smoke) for (let k = 0; k < 3; k++) { // dym z komina: kłęby rosną, bledną i dryfują z wiatrem
       const ph = (now / 1800 + k / 3) % 1; pc.globalAlpha = 0.55 * (1 - ph); pc.fillStyle = PAL.lgray;
-      pc.beginPath(); pc.arc(ox + smoke[0] + ph * 6 + Math.sin(now / 400 + k) * 1.2, oy + smoke[1] - ph * 16, 1.5 + ph * 3.5, 0, 7); pc.fill(); pc.globalAlpha = 1;
+      pc.beginPath(); pc.arc(smoke[0] + ph * 6 + Math.sin(now / 400 + k) * 1.2, smoke[1] - ph * 16, 1.5 + ph * 3.5, 0, 7); pc.fill(); pc.globalAlpha = 1;
     }
+    pc.restore();
     if (o.type === 'res' || o.type === 'chest' || o.type === 'art') { // skarby migoczą
-      const v = hash(o.x, o.y), ph = (performance.now() / 1100 + (v % 1000) / 1000) % 1;
+      const v = hash(o.x, o.y), ph = (now / 1100 + (v % 1000) / 1000) % 1;
       if (ph < 0.25) { const a = Math.sin(ph / 0.25 * Math.PI), px = o.x * T - cx + 6 + v % 20, py = o.y * T - cy + 8 + (v >> 4) % 14; pc.globalAlpha = a; pc.fillStyle = PAL.white; pc.fillRect(px - 1.5 * a, py, 3 * a + 1, 1); pc.fillRect(px, py - 1.5 * a, 1, 3 * a + 1); pc.globalAlpha = 1; }
     }
-    if (o.guard) { blit(pc, shadowSprite(RES), o.x * T - cx - 10, o.y * T - cy + 24); blit(pc, unitSprite(UNITS[o.guard.army[0].uid], true, RES), o.x * T - cx - 12, o.y * T - cy - 4); }
+    if (o.guard) { shade(X - 15, Y, 10); put(unitSprite(UNITS[o.guard.army[0].uid], true, RES), X - 15, Y + 2, 1, RIM.foe); }
   }]);
-  for (const t of G.towns) if (seen(t.x, t.y)) items.push([t.y, () => blit(pc, townSprite(FMAP[t.fid], G.players[t.owner].color, RES), (t.x - 1) * T - cx - 1, (t.y - 1) * T - cy - 1 - 12)]);
+  for (const t of G.towns) if (seen(t.x, t.y)) items.push([t.y, () => { shade(t.x * T - cx, t.y * T - cy + 26, 36); put(townSprite(FMAP[t.fid], G.players[t.owner].color, RES), t.x * T - cx, t.y * T - cy + 29, 1.3, G.players[t.owner].color); }]);
   const bob = Math.round(Math.sin(performance.now() / 220) * RES) / RES;
   for (const h of G.heroes) if (seen(h.x, h.y)) { const v = HV.get(h) || {}, hx = v.x ?? h.x, hy = v.y ?? h.y; items.push([hy + 0.5, () => {
     const px = hx * T - cx, py = hy * T - cy, col = G.players[h.owner].color, mv = v.k != null, hop = mv ? Math.abs(Math.sin(v.k * Math.PI)) * 2.5 : 0;
@@ -466,7 +478,7 @@ function drawMap() {
     }
     if (mv && !h.boat) for (let i = 0; i < 2; i++) { const q = (v.k + i * 0.5) % 1, dx = v.face ? 1 : -1; pc.globalAlpha = 0.45 * (1 - q); pc.fillStyle = PAL.tan; pc.beginPath(); pc.arc(px + 16 + dx * (5 + q * 6), py + 28 - q * 3, 1 + q * 2.5, 0, 7); pc.fill(); pc.globalAlpha = 1; } // kurz spod nóg
     pc.save(); const ax = px + 16, ay = py + 29; pc.translate(ax, ay); if (mv) pc.rotate(Math.sin(v.k * Math.PI * 2) * 0.06); if (v.face) pc.scale(-1, 1); pc.translate(-ax, -ay);
-    blit(pc, heroMapSprite(FMAP[h.fid], col, h.lid || 0, RES), px - 1, py - 3 - (h.boat ? 6 : 0) - hop + (h === sel && !mv ? bob : 0));
+    put(heroMapSprite(FMAP[h.fid], col, h.lid || 0, RES), px + 16, py + 30 - (h.boat ? 6 : 0) - hop + (h === sel && !mv ? bob : 0), 1.25, h === sel ? RIM.loot : col);
     if (h.boat) blit(pc, objSprite('hull', null, RES), px - 1, py - 1); // kadłub przed bohaterem: siedzi w łodzi
     pc.restore();
   }]); }
@@ -480,7 +492,7 @@ function drawMap() {
     pc.globalAlpha = a; pc.fillStyle = PAL.white; pc.fillRect(px, py, 3 * a + 1, 1); pc.fillStyle = PAL.cyan; pc.fillRect(px + 1, py - 1, 1, 1); pc.globalAlpha = 1;
   }
   // cienie chmur płynące nad mapą
-  pc.imageSmoothingEnabled = true; pc.globalAlpha = 0.16;
+  pc.imageSmoothingEnabled = true; pc.globalAlpha = 0.07;
   for (let i = 0; i < 4; i++) { const wx = MW * T + 500, px = ((now / 60 * (0.8 + i * 0.15) + i * 977) % wx) - 250, py = ((i * 613) % (MH * T)) + Math.sin(now / 9000 + i) * 30; pc.drawImage(cloudShadow(), px - cx, py - cy, 240, 150); }
   pc.globalAlpha = 1;
   // mgła wojny: miękka, chmurna krawędź
@@ -491,6 +503,7 @@ function drawMap() {
   const ts = Math.max(8, minPx(13));
   for (const t of G.towns) if (seen(t.x, t.y)) text(t.name, t.x * T - cx, t.y * T - cy + 30, { size: ts, color: G.players[t.owner].color, box: '#181425cc', bold: true });
   for (const o of G.objects) if (o.guard && seen(o.x, o.y)) text(String(o.guard.army[0].count), o.x * T - cx + (o.type === 'monster' ? 26 : 2), o.y * T - cy + 28, { size: ts, box: '#a22633dd', bold: true });
+  if (names) for (const o of G.objects) if (o.type !== 'monster' && seen(o.x, o.y)) text(label(o), o.x * T - cx + 16, o.y * T - cy + 38, { size: ts * 0.85, color: PAL.white, box: '#181425bb' });
   for (const h of G.heroes) if (h.owner !== 0 && seen(h.x, h.y)) text(h.name, h.x * T - cx + 16, h.y * T - cy - 6, { size: ts * 0.9, color: G.players[h.owner].color, box: '#181425aa' });
   if (plan?.costs && sel) { const e = plan.path.at(-1), over = plan.costs.at(-1) - sel.mp, days = over <= 0 ? 1 : 1 + Math.ceil(over / Math.max(1, mpFull(G, sel))); // ile dni drogi
     if (days > 1) text(`${days} dni`, e.x * T - cx + 16, e.y * T - cy + 4, { size: ts * 0.9, color: PAL.white, box: '#a22633dd' }); }
@@ -503,7 +516,7 @@ function drawMap() {
 }
 // minimapa jak w Heroes: teren, właściciele, bohaterowie i ramka widoku
 const mini = $('#mini'), mc = mini.getContext('2d');
-const MINI_COL = { 0: PAL.green2, 1: PAL.tan, 2: PAL.dblue, 3: PAL.dgreen, 4: PAL.dgray, 5: PAL.sand };
+const MINI_COL = { 0: PAL.green2, 1: PAL.tan, 2: PAL.dblue, 3: PAL.dgreen, 4: PAL.dgray, 5: PAL.sand, 6: PAL.white, 7: '#b9a656' };
 let miniBase = null, miniTick = 0;
 function drawMini() {
   if (++miniTick % 6 && miniBase) return; // co kilka klatek wystarczy
@@ -531,6 +544,7 @@ function renderHud() {
   mini.style.display = on ? '' : 'none';
   if (on && ED) { for (const id of ['#bHero', '#bTown', '#bEnd', '#bKing', '#bSave']) $(id).style.display = 'none'; const side = $('#side'); if (side.style.display !== 'none') { side.style.display = 'none'; layout(); } hud.innerHTML = `<b>🗺 Edytor map</b><span class="muted">${MW}×${MH} · ${G.towns.length} miast · ${G.objects.length} obiektów</span>`; return; }
   for (const id of ['#bHero', '#bTown', '#bEnd', '#bKing', '#bSave']) $(id).style.display = on ? '' : 'none';
+  $('#bNam').style.display = on ? '' : 'none';
   const side = $('#side'), was = side.style.display; side.style.display = on ? '' : 'none'; if (was !== side.style.display) layout();
   if (!on) { hud.innerHTML = screen === 'battle' && BT ? `<b>Bitwa</b> runda ${BT.b.round}` : '<b>Herosi z Dykty</b>'; return; }
   const p = G.players[0], f = FMAP[p.fid];
@@ -814,6 +828,7 @@ function describe(th) {
   const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'boat' ? 'Łódź. Wsiądź, żeby pływać po jeziorze; zejście na ląd kończy ruch' : o.type === 'flotsam' ? `Dryfująca paczka (${o.amount} zł i 3 ${RESN[o.res].icon}), tylko z łodzi` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
   return `${what}.${g} Stuknij ponownie, aby iść.`;
 }
+const label = o => describe({ kind: 'obj', obj: o }).split(/[.(:,]/)[0].trim();
 function centerSoft(h) {
   const sx = h.x * T - cam.x, sy = h.y * T - cam.y;
   if (sx < 64 || sy < 64 || sx > V.lw - 96 || sy > V.lh - 96) centerOn(h);
@@ -854,13 +869,14 @@ function ranking() {
 const sndIcon = () => { $('#bSnd').textContent = isMuted() ? '🔇' : '🔊'; $('#bMus').style.opacity = musicOn() ? 1 : 0.4; };
 $('#bMus').onclick = () => { toggleMusic(); sndIcon(); };
 $('#bSnd').onclick = () => { toggleMute(); sndIcon(); }; sndIcon();
+$('#bNam').onclick = () => { names = !names; $('#bNam').classList.toggle('on', names); dirty = true; };
 const spdIcon = () => { $('#bSpd').textContent = '×' + speed; };
 $('#bSpd').onclick = () => { speed = speed === 4 ? 1 : speed * 2; try { localStorage.setItem('herosi-tempo', speed); } catch {} spdIcon(); }; spdIcon();
 
 // ---------- skróty klawiszowe ----------
 document.addEventListener('click', e => { if (e.detail) e.target.closest?.('button')?.blur(); }); // po kliknięciu myszą spacja i Enter nie powtarzają przycisku
 const KEYS = {
-  map: { ' ': endDay, e: endDay, m: goOn, h: () => $('#bHero').click(), t: () => $('#bTown').click(), k: kingdom, s: () => $('#bSave').click() },
+  map: { ' ': endDay, e: endDay, m: goOn, n: () => $('#bNam').click(), h: () => $('#bHero').click(), t: () => $('#bTown').click(), k: kingdom, s: () => $('#bSave').click() },
   battle: { ' ': () => doAction({ type: 'defend' }), d: () => doAction({ type: 'defend' }), w: () => doAction({ type: 'wait' }), a: () => BT && !BT.deploy && toggleAuto(),
     c: () => { const sd = BT?.b.sides[BT.hs]; if (humanTurn() && sd.castRound !== BT.b.round && sd.hero?.spells?.some(id => !SPELLN[id].adv)) spellBook(); },
     enter: () => BT?.deploy?.done(), escape: () => { if (BT?.targeting) { BT.targeting = null; say('Czar anulowany.'); dirty = true; } } },
@@ -1348,7 +1364,7 @@ function drawBattle() {
   US = RES * UK; pc.setTransform(RES, 0, 0, RES, RES * SIDE, RES * TOP); pc.imageSmoothingEnabled = false;
   if (!BT.bg || BT.bg.S !== RES) {
     BT.bg = renderField(COLS, ROWS, BT.seed, RES, TOP, SIDE, BT.terrain);
-    const [a, c] = { forest: ['#2a5a2e', '#22462a'], sand: ['#a88050', '#8a6a44'], water: ['#1e4a6a', '#16384f'], rocky: ['#58664e', '#45503e'], town: ['#4a5670', '#3a4460'] }[BT.terrain] || ['#3d7a3a', '#2f6a3c'];
+    const [a, c] = { forest: ['#2a5a2e', '#22462a'], sand: ['#a88050', '#8a6a44'], water: ['#1e4a6a', '#16384f'], rocky: ['#58664e', '#45503e'], town: ['#4a5670', '#3a4460'], snow: ['#8fa6b8', '#74899c'], steppe: ['#8c7a38', '#73632d'] }[BT.terrain] || ['#3d7a3a', '#2f6a3c'];
     $('#view').style.background = `linear-gradient(#181425 0%, ${a} 46%, ${c} 54%, #181425 100%)`; // pionowy ekran: pas nad i pod polem w kolorach terenu zamiast czerni
   }
   blit(pc, BT.bg, -SIDE, -TOP);
@@ -1366,7 +1382,7 @@ function drawBattle() {
   }
   if (BT.targeting && s) { const sp = SPELLN[BT.targeting]; for (const q of alive(b)) if ((sp.target === 'any' || (sp.target === 'enemy') === (q.side !== s.side)) && !(q.side !== s.side && q.u.sp.immune)) { const v = vis(q.x, q.y); blit(pc, hexMark('cyan', true, RES), v.x * T, v.y * T - 2); } }
   if (BT.hover && !BT.anim) { const v = vis(BT.hover.x, BT.hover.y); blit(pc, hexMark('white', false, RES), v.x * T, v.y * T - 2); }
-  for (const k of b.obst) { const [x, y] = k.split(',').map(Number), v = vis(x, y); blit(pc, shadowSprite(RES), v.x * T + 3, v.y * T + 22); blit(pc, obstacleSprite(({ forest: [4, 4, 0], sand: [0, 2, 0], road: [1, 3, 2], rocky: [0, 0, 4], town: [1, 3, 2], water: [5, 6, 5] }[BT.terrain] || [0, 1, 2, 3, 4])[(x * 7 + y * 3) % ({ forest: 3, sand: 3, road: 3, rocky: 3, town: 3 }[BT.terrain] || 5)], RES), v.x * T - 1, v.y * T - 1); }
+  for (const k of b.obst) { const [x, y] = k.split(',').map(Number), v = vis(x, y); blit(pc, shadowSprite(RES), v.x * T + 3, v.y * T + 22); blit(pc, obstacleSprite(({ forest: [4, 4, 0], sand: [0, 2, 0], snow: [0, 4, 0], steppe: [0, 4, 0], road: [1, 3, 2], rocky: [0, 0, 4], town: [1, 3, 2], water: [5, 6, 5] }[BT.terrain] || [0, 1, 2, 3, 4])[(x * 7 + y * 3) % ({ forest: 3, sand: 3, road: 3, rocky: 3, town: 3 }[BT.terrain] || 5)], RES), v.x * T - 1, v.y * T - 1); }
   if (b.walls) for (const w of b.walls.segs) {
     const st = w.hp <= 0 ? 2 : w.gate ? 'gate' : w.hp < w.max / 2 ? 1 : 0;
     const v = vis(b.walls.x, w.y);
