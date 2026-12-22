@@ -500,7 +500,7 @@ export function agencyRecruit(G, o, h, n) {
 export async function interact(G, h, th) {
   const p = G.players[h.owner], who = p.human ? 'Twoja ekipa' : FMAP[p.fid].short;
   if (th.kind === 'hero') {
-    if (th.obj.owner === h.owner) { if (p.human) await G.hooks.meet?.(h, th.obj); return false; }
+    if (th.obj.owner === h.owner) { if (p.human) await G.hooks.meet?.(h, th.obj); else aiHandOver(h, th.obj); return false; }
     await fight(G, h, th); checkElim(G); return false;
   }
   if (th.kind === 'town') {
@@ -710,23 +710,52 @@ function seaTarget(G, p, h, S, Dland, my) {
   }
   return best;
 }
+// siła bohatera w polu: wartość armii z premią za atak i obronę
+const force = h => armyValue(h.army) * (1 + 0.04 * (h.att + h.def));
+// pomocnik oddaje wojsko głównemu bohaterowi; zostaje mu garstka najtańszych (bohater nie chodzi bez armii)
+const spare = h => { const low = h.army.reduce((a, b) => unitCost(UNITS[b.uid]) < unitCost(UNITS[a.uid]) ? b : a, h.army[0]); return h.army.map(a => ({ uid: a.uid, count: a === low ? Math.max(0, a.count - 10) : a.count })).filter(a => a.count > 0); };
+function aiHandOver(from, to) {
+  for (const a of spare(from)) if (addUnits(to.army, a.uid, a.count)) from.army.find(q => q.uid === a.uid).count -= a.count;
+  from.army = from.army.filter(a => a.count > 0);
+}
+// zagrożenia: wrodzy bohaterowie i ich zasięg (rywale nie ruszają się w tej turze, więc liczone raz)
+function aiThreats(G, p) {
+  const list = G.heroes.filter(e => e.owner !== p.id).map(e => ({ e, D: distMap(G, e), mp: mpFull(G, e) }));
+  const turns = (q, x, y) => { const n = q.D.get(y * MW + x); return n && G.heroes.includes(q.e) ? Math.max(1, Math.ceil(n.d / q.mp)) : Infinity; }; // za ile dni tu dojdzie
+  return {
+    // czy silniejszy rywal dopadnie bohatera na tym polu w następnej turze (we własnym mieście pomagają mury i garnizon)
+    risky(h, x, y, except) {
+      const t = G.towns.find(t => t.x === x && t.y === y && t.owner === p.id), my = t ? (armyValue(t.garrison) + force(h)) * (t.built.walls ? 1.6 : 1) : force(h);
+      return list.some(q => q.e !== except && force(q.e) > my * 1.3 && turns(q, x, y) <= 1);
+    },
+    // najgroźniejszy rywal, który w dwa dni może zdobyć miasto; without: obrona liczona bez tego bohatera
+    onTown(t, without) {
+      const inside = heroInTown(G, t), def = without && inside === without ? (t.garrison.length ? armyValue(t.garrison) : armyValue(militia(G, t))) * (t.built.walls ? 1.6 : 1) : townDefense(G, t);
+      return list.map(q => ({ e: q.e, turns: turns(q, t.x, t.y) })).filter(q => q.turns <= 2 && force(q.e) * 1.1 > def).sort((a, b) => force(b.e) - force(a.e))[0];
+    },
+  };
+}
 export async function aiTurn(G, p, onStep) {
   const towns = G.towns.filter(t => t.owner === p.id);
   const weekEnd = G.day % 7 === 0 || G.day % 7 === 6;
   for (const t of towns) aiTown(G, p, t, weekEnd || heroInTown(G, t) || G.heroes.some(h => h.owner !== p.id && Math.max(Math.abs(h.x - t.x), Math.abs(h.y - t.y)) < 10));
-  // AI: pierwszy bohater zawsze, drugi, gdy kasa pozwala (jak w Heroes — zbieracz surowców)
+  // AI: pierwszy bohater zawsze, drugi, gdy kasa pozwala (jak w Heroes — zbieracz surowców), trzeci na dużej mapie
   const mine = G.heroes.filter(h => h.owner === p.id);
-  if (towns.length && (!mine.length ? p.gold >= ECON.heroCost : mine.length < 2 && G.day > 7 && p.gold >= ECON.heroCost + 4000)) {
+  if (towns.length && (!mine.length ? p.gold >= ECON.heroCost : mine.length < (MW * MH > 1200 ? MAXH : 2) && G.day > 7 * mine.length && p.gold >= ECON.heroCost + 2000 + 2000 * mine.length)) {
     const t = towns.find(t => !heroInTown(G, t)), free = FMAP[p.fid].leaders.map((_, i) => i).filter(i => !mine.some(h => h.lid === i));
     if (t && free.length) { p.gold -= ECON.heroCost; spawnHero(G, p, t, [{ uid: FMAP[p.fid].units[0].id, count: 10 }], free[Math.floor(G.r() * free.length)]); aiTown(G, p, t, true); }
   }
-  for (const h of G.heroes.filter(h => h.owner === p.id)) {
+  const T = aiThreats(G, p);
+  for (const h of G.heroes.filter(h => h.owner === p.id).sort((a, b) => force(a) - force(b))) { // najpierw pomocnicy: zdążą oddać wojsko głównemu
     for (let guard = 0; guard < 8 && h.mp >= 1 && G.heroes.includes(h) && !G.over; guard++) {
       const D = distMap(G, h), my = armyValue(h.army);
       let best = null, bs = 0;
+      const home = G.towns.find(t => t.owner === p.id && t.x === h.x && t.y === h.y), siege = home && T.onTown(home, h);
+      const holds = siege && !T.risky(h, h.x, h.y); // stoi w zagrożonym mieście i jest w stanie je utrzymać
       const consider = (x, y, value, th) => {
         const n = D.get(y * MW + x); if (!n || !value) return;
-        const sc = value / (n.d + 3);
+        if (holds && th?.obj !== siege.e) return; // załoga nie wychodzi, chyba że na samego napastnika
+        const sc = value * (T.risky(h, x, y, th?.obj) ? 0.15 : 1) / (n.d + 3);
         if (sc > bs) { bs = sc; best = { x, y, th }; }
       };
       for (const o of G.objects) {
@@ -743,13 +772,26 @@ export async function aiTurn(G, p, onStep) {
         if (t) consider(t.x, t.y, t.v, null);
         else for (const [k, n] of D) if (!isWater(G, k % MW, (k / MW) | 0)) consider(k % MW, (k / MW) | 0, 1 / (n.d + 1), null);
       }
-      for (const e of G.heroes) if (e.owner !== p.id && armyValue(e.army) * 1.3 < my) consider(e.x, e.y, armyValue(e.army) + 3000, { kind: 'hero', obj: e });
+      for (const e of G.heroes) if (e.owner !== p.id && force(e) * 1.3 < force(h)) consider(e.x, e.y, armyValue(e.army) + 3000 + (G.towns.some(t => t.owner === p.id && T.onTown(t, h)?.e === e) ? 15000 : 0), { kind: 'hero', obj: e }); // napastnik pod własnym miastem najpierw
+      const main = G.heroes.filter(q => q.owner === p.id && q !== h && !q.boat && !h.boat).sort((a, b) => force(b) - force(a))[0];
+      if (main && force(main) > force(h)) { const v = armyValue(spare(h)); if (v > 2000) consider(main.x, main.y, v * 0.6, { kind: 'hero', obj: main }); } // wojsko dla głównego bohatera
       for (const t of G.towns) {
         if (t.owner !== p.id) { if (townDefense(G, t) * 1.3 < my && (G.day >= (DIFF[G.difficulty] || DIFF.normalny).rush || G.players[t.owner].neutral)) consider(t.x, t.y, 25000, { kind: 'town', obj: t }); } // stolice graczy dopiero od 2. tygodnia
         else if (!heroInTown(G, t)) { // wróć po rekrutów, jeśli jest za co ich kupić
           const can = Object.entries(t.pool).reduce((v, [uid, n]) => v + n * unitCost(UNITS[uid]), 0);
-          consider(t.x, t.y, Math.min(can, p.gold) > 1500 ? Math.min(can, p.gold) * 0.6 : 0, { kind: 'town', obj: t });
+          const worth = Math.min(can, p.gold) + armyValue(t.garrison), foe = T.onTown(t), n = D.get(t.y * MW + t.x);
+          const saves = foe && n && n.d <= h.mp + (foe.turns - 1) * mpFull(G, h) && (armyValue(t.garrison) + force(h)) * (t.built.walls ? 1.6 : 1) * 1.2 > force(foe.e); // zdąży i pomoże utrzymać
+          consider(t.x, t.y, saves ? 20000 + worth : worth > 1500 ? worth * 0.6 : 0, { kind: 'town', obj: t });
         }
+      }
+      if (!holds && T.risky(h, h.x, h.y) && (!best || T.risky(h, best.x, best.y, best.th?.obj) || D.get(best.y * MW + best.x).d > h.mp)) { // odwrót: najbliższe bezpieczne pole, najchętniej własne miasto
+        let run = null, rs = Infinity;
+        for (const [k, n] of D) {
+          const x = k % MW, y = (k / MW) | 0; if (!n.d || n.d > h.mp) continue;
+          const th = thingAt(G, x, y), own = th?.kind === 'town' && th.obj.owner === p.id, sc = n.d - (own ? 10 : 0);
+          if ((!th || own) && sc < rs && !T.risky(h, x, y)) { rs = sc; run = { x, y }; }
+        }
+        if (run) { await walk(G, h, pathFrom(D, run.x, run.y), onStep); break; }
       }
       if (!best) break;
       const path = pathFrom(D, best.x, best.y);

@@ -16,6 +16,16 @@ Test balansu frakcji (AI kontra AI):
 node js/balance.js 144
 ```
 
+Testy mapy i komputerowego rywala:
+
+```bash
+npm test
+```
+
+## Klawisze
+
+Mapa: spacja lub E (koniec dnia), H (następny bohater), T (miasto), K (królestwo), S (zapis), strzałki (kamera). Bitwa: spacja lub D (obrona), W (czekaj), C (czary), A (auto), Esc (anuluj czar). Wszędzie: X (tempo ×1/×2/×4), Enter (zatwierdź okno), Esc (zamknij okno).
+
 ## Co jest w grze
 
 - 7 frakcji, każda z 6 jednostkami (plus wersje 2.0) i 8 przywódcami z własnymi umiejętnościami
@@ -32,3 +42,4 @@ node js/balance.js 144
 - duże jednostki (wszystkie pojazdy) zajmują 2 heksy, jak w Heroes 3
 - oblężenia: mury, brama, koparka, baszty (z Fosą i Basztami Narożnymi trzy), fosa zatrzymująca oblegających, czar Remont Drogowy
 - poziomy trudności, rozmiary map, warunki zwycięstwa, zapis gry, dźwięk i muzyka
+- komputerowy rywal broni zagrożonych miast, ucieka przed silniejszym bohaterem, zbiera wojsko u głównego bohatera, a na dużej mapie wystawia trzech

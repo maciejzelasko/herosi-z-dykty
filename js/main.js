@@ -9,7 +9,9 @@ import { testBalansu } from './balance.js';
 
 const $ = s => document.querySelector(s);
 const px = $('#px'), fx = $('#fx'), pc = px.getContext('2d'), fc = fx.getContext('2d');
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+let speed = 1; // tempo animacji: ×1, ×2, ×4
+try { speed = [1, 2, 4].find(v => v === +localStorage.getItem('herosi-tempo')) || 1; } catch {}
+const sleep = ms => new Promise(r => setTimeout(r, ms / speed));
 const T = TS;
 let RES = 2; const TOP = 30, SIDE = 10; // RES: piksele płótna na piksel logiczny (32 na pole), dobierane do ekranu; TOP: margines nad polem bitwy na wysokie jednostki
 // heks (x,y) → pozycja „pudełka” 32×32 jednostki w jednostkach pola (×T = piksele logiczne)
@@ -144,6 +146,7 @@ function briefing() {
     <div class="quote">${esc(f.leaders[chosenLid].quote)}</div>
     <p><span class="tag">Cel: ${esc(GOALS[goal].name)}</span> ${esc(GOALS[goal].desc)}</p>
     <p class="muted">Misja: zachowaj stolicę <b>${esc(f.capital)}</b> i zdobądź stolice wszystkich rywali. Kopalnie dają złoto i surowce (🧱 beton, ⛽ paliwo, 👍 lajki) potrzebne do budowy i najsilniejszych jednostek. Co tydzień nowi rekruci i wydarzenie tygodnia. Prawy przycisk (albo przytrzymanie) pokazuje szczegóły jednostki.</p>
+    <p class="muted keys">Klawisze: spacja — koniec dnia, H — następny bohater, T — miasto, K — królestwo, S — zapis, strzałki — kamera, X — tempo. W bitwie: spacja — obrona, W — czekaj, C — czary, A — auto.</p>
     <h3>Jednostki</h3><div class="list">${units}</div>
     <div class="row"><button data-a="back">◀ Wróć</button><span class="sep"></span><button class="main" data-a="start">Do boju!</button></div>`,
   a => { if (a === 'back') menu(); if (a === 'start') start(); if (a.startsWith('l:')) { chosenLid = +a.slice(2); briefing(); } });
@@ -408,6 +411,7 @@ function cloudShadow() {
 const HV = new WeakMap(); // bohater → pozycja w trakcie marszu i kierunek patrzenia
 // płynny krok między polami: przesuw, podskok, zwrot w stronę ruchu
 function march(h, a, ms) {
+  ms /= speed;
   dirty = true; if (!a || (a.x === h.x && a.y === h.y) || Math.abs(a.x - h.x) > 1 || Math.abs(a.y - h.y) > 1) return; // skok (kapitulacja do miasta) bez przesuwu
   const b = { x: h.x, y: h.y }, face = b.x < a.x ? true : b.x > a.x ? false : HV.get(h)?.face, t0 = performance.now();
   return new Promise(res => { const f = () => { const k = Math.min(1, (performance.now() - t0) / ms); HV.set(h, k < 1 ? { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, face, k } : { face }); dirty = true; if (k < 1) requestAnimationFrame(f); else res(); }; f(); });
@@ -839,6 +843,31 @@ function ranking() {
 const sndIcon = () => { $('#bSnd').textContent = isMuted() ? '🔇' : '🔊'; $('#bMus').style.opacity = musicOn() ? 1 : 0.4; };
 $('#bMus').onclick = () => { toggleMusic(); sndIcon(); };
 $('#bSnd').onclick = () => { toggleMute(); sndIcon(); }; sndIcon();
+const spdIcon = () => { $('#bSpd').textContent = '×' + speed; };
+$('#bSpd').onclick = () => { speed = speed === 4 ? 1 : speed * 2; try { localStorage.setItem('herosi-tempo', speed); } catch {} spdIcon(); }; spdIcon();
+
+// ---------- skróty klawiszowe ----------
+document.addEventListener('click', e => { if (e.detail) e.target.closest?.('button')?.blur(); }); // po kliknięciu myszą spacja i Enter nie powtarzają przycisku
+const KEYS = {
+  map: { ' ': endDay, e: endDay, h: () => $('#bHero').click(), t: () => $('#bTown').click(), k: kingdom, s: () => $('#bSave').click() },
+  battle: { ' ': () => doAction({ type: 'defend' }), d: () => doAction({ type: 'defend' }), w: () => doAction({ type: 'wait' }), a: () => BT && !BT.deploy && toggleAuto(),
+    c: () => { const sd = BT?.b.sides[BT.hs]; if (humanTurn() && sd.castRound !== BT.b.round && sd.hero?.spells?.some(id => !SPELLN[id].adv)) spellBook(); },
+    enter: () => BT?.deploy?.done(), escape: () => { if (BT?.targeting) { BT.targeting = null; say('Czar anulowany.'); dirty = true; } } },
+};
+const PAN = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
+  const k = e.key.toLowerCase();
+  if ((k === ' ' || k === 'enter') && e.target.closest?.('button')) return; // przycisk wybrany tabulatorem działa po swojemu
+  if (!$('#modal').hidden) { // okno: Enter zatwierdza jedyny główny przycisk, Esc zamyka
+    const main = $('#mbox').querySelectorAll('button.main:not(:disabled)'), b = k === 'enter' && main.length === 1 ? main[0] : k === 'escape' ? $('#mbox').querySelector('[data-a="x"], [data-a="no"], [data-a="back"], [data-a="close"]') : null;
+    if (b && !e.repeat) { e.preventDefault(); b.click(); }
+    return;
+  }
+  if (screen === 'map' && G && PAN[k]) { e.preventDefault(); cam.x += PAN[k][0] * T; cam.y += PAN[k][1] * T; clampCam(); dirty = true; return; }
+  const fn = k === 'x' ? () => $('#bSpd').click() : screen === 'map' && (!G || busy || ED || G.over) ? null : KEYS[screen]?.[k];
+  if (fn) { e.preventDefault(); if (!e.repeat) fn(); }
+});
 document.addEventListener('click', e => { if (e.target.closest('button:not(:disabled)')) sfx('click'); });
 // przegląd królestwa: miasta, bohaterowie, kopalnie, dochód
 // Przegląd królestwa jak w Heroes 3: zakładki bohaterów, miast i skarbca
@@ -1117,6 +1146,7 @@ function deployTap(h) {
   for (const q of b.stacks) BT.pos[q.id] = svis(q);
   D.sel = null; dirty = true;
 }
+function toggleAuto() { BT.auto = !BT.auto; if (BT.auto && BT.wait) BT.wait(aiAct(BT.b)); renderBattlePanel(); }
 function renderBattlePanel() {
   const b = BT.b, s = b.active, p = $('#panel');
   if (!s) return;
@@ -1133,15 +1163,15 @@ function renderBattlePanel() {
   info.innerHTML = `<b style="color:${mine ? 'var(--good)' : 'var(--bad)'}">${esc(s.u.name)} × ${s.count}</b> <i>${esc(specText(s.u))}</i><br>Atak ${s.u.att} · Obrona ${s.u.def} · Obrażenia ${s.u.min}–${s.u.max} · ♥ ${s.hpTop}/${s.u.hp} · szyb. ${s.u.spd}${s.u.shots ? ` · strzały ${s.shots}` : ''}`;
   p.append(info);
   const sp = document.createElement('span'); sp.className = 'sep'; p.append(sp);
-  const btn = (label, fn, dis = false, cls = '') => { const x = document.createElement('button'); x.textContent = label; x.onclick = fn; x.disabled = dis; if (cls) x.className = cls; p.append(x); };
+  const btn = (label, fn, dis = false, cls = '', key = '') => { const x = document.createElement('button'); x.textContent = label; if (key) x.title = `Klawisz: ${key}`; x.onclick = fn; x.disabled = dis; if (cls) x.className = cls; p.append(x); };
   const can = mine && !BT.auto;
-  btn('Czekaj', () => doAction({ type: 'wait' }), !can || s.waited);
-  btn('Obrona', () => doAction({ type: 'defend' }), !can);
+  btn('Czekaj', () => doAction({ type: 'wait' }), !can || s.waited, '', 'W');
+  btn('Obrona', () => doAction({ type: 'defend' }), !can, '', 'D albo spacja');
   if (sd.hero) btn(leaderOf(sd).abilityName, () => doAction({ type: 'ability' }), !can || sd.used, 'main');
-  if (sd.hero?.spells?.some(id => !SPELLN[id].adv)) btn(`📖 Czary (${sd.mana})`, spellBook, !can || sd.castRound === b.round);
+  if (sd.hero?.spells?.some(id => !SPELLN[id].adv)) btn(`📖 Czary (${sd.mana})`, spellBook, !can || sd.castRound === b.round, '', 'C');
   if (sd.hero) btn('Uciekaj', () => confirmFlee('retreat'), !can);
   if (sd.hero && b.sides[1 - BT.hs].hero) btn('Kapituluj', () => confirmFlee('surrender'), !can);
-  btn(BT.auto ? 'Ręcznie' : 'Auto', () => { BT.auto = !BT.auto; if (BT.auto && BT.wait) BT.wait(aiAct(b)); renderBattlePanel(); });
+  btn(BT.auto ? 'Ręcznie' : 'Auto', toggleAuto, false, '', 'A');
   dirty = true;
 }
 
@@ -1192,6 +1222,7 @@ function battleTap(lx, ly) {
 
 // animacja zdarzeń
 function tween(ms, fn) {
+  ms /= speed;
   return new Promise(res => {
     const t0 = performance.now();
     BT.anim = true;

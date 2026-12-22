@@ -19,7 +19,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #top { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; background: var(--panel); border-bottom: 2px solid var(--line); flex-wrap: wrap; }
 #hud { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 15px; }
 #hud b { color: var(--accent); font-weight: 600; }
-.btns { display: flex; gap: 4px; }
+.btns { display: flex; gap: 4px; flex-wrap: wrap; }
 .btns button { padding: 4px 8px; font-size: 14px; }
 #view { flex: 1; position: relative; overflow: hidden; touch-action: none; background: #0f0d18; }
 #px, #fx { position: absolute; image-rendering: pixelated; image-rendering: crisp-edges; }
@@ -157,3 +157,4 @@ ul.abil { margin: 4px 0; padding-left: 20px; }
 /* edytor map: paski narzędzi */
 #panel .edbar { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; align-items: center; }
 #panel .edbar button { padding: 4px 8px; font-size: 13px; }
+@media (hover: none) { .keys { display: none; } }
