@@ -43,3 +43,4 @@ Mapa: spacja lub E (koniec dnia), H (następny bohater), T (miasto), K (królest
 - oblężenia: mury, brama, koparka, baszty (z Fosą i Basztami Narożnymi trzy), fosa zatrzymująca oblegających, czar Remont Drogowy
 - poziomy trudności, rozmiary map, warunki zwycięstwa, zapis gry, dźwięk i muzyka
 - komputerowy rywal broni zagrożonych miast, ucieka przed silniejszym bohaterem, zbiera wojsko u głównego bohatera, a na dużej mapie wystawia trzech
+- mapy układane jak plansze strategii z lat 90.: dziewięć krain rozdzielonych górami i lasem, drogi między miastami, przejścia pod strażą, budynki przy drogach (nigdy na nich) i dojście do każdego miejsca

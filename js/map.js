@@ -2,6 +2,7 @@
 import { SKILLS, SIZES, GRAAL, DIFF, UPG, FACTIONS, FMAP, UNITS, NEUTRAL, ECON, BUILDINGS, MINES, WEEKS, MSG, AGENCY, RES, RESN, SITES, SPELLS, ARTS, artById, artText, unitRes, pick, fmt, unitCost } from './data.js';
 import { mulberry, unitStats } from './battle.js';
 import { buyArmy } from './balance.js';
+import { makeLayout } from './layout.js';
 
 export let MW = 36, MH = 28; // rozmiar mapy ustawiany przy nowej grze / wczytaniu
 export function setSize(w, h) { MW = w; MH = h; }
@@ -16,41 +17,14 @@ export function addUnits(army, uid, count) {
   return true;
 }
 
-export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now() % 1e9, difficulty = 'normalny', size = 'srednia', goal = 'podboj', goalGold = 0, days = 0, harbors = true }) {
-  const SZ = SIZES[size] || SIZES.srednia; setSize(SZ.w, SZ.h); const K = MW * MH / (36 * 28); // liczby obiektów rosną z powierzchnią
-  const r = mulberry(seed), hr = mulberry(seed * 7 + 13); // hr: osobne losowanie portów, żeby reszta mapy z tego ziarna się nie zmieniła
+export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now() % 1e9, difficulty = 'normalny', size = 'srednia', goal = 'podboj', goalGold = 0, days = 0 }) {
+  const SZ = SIZES[size] || SIZES.srednia; setSize(SZ.w, SZ.h); const K = MW * MH / (46 * 36); // liczby obiektów rosną z powierzchnią
+  const r = mulberry(seed);
   const others = FACTIONS.map(f => f.id).filter(id => id !== humanFid).sort(() => r() - 0.5).slice(0, opponents);
   const D0 = DIFF[difficulty] || DIFF.normalny;
   const G = { seed, r, difficulty, goal, goalGold, days, mw: MW, mh: MH, day: 1, tiles: new Uint8Array(MW * MH), blockedTiles: new Set(), objects: [], players: [], heroes: [], towns: [], nextId: 1, log: [], over: null, hooks: {} };
-  const corners = [[4, 4], [MW - 5, MH - 5], [MW - 5, 4], [4, MH - 5]];
-  // teren: plamy lasu, gór, wody
-  const T = G.tiles, set = (x, y, t) => { if (x >= 0 && y >= 0 && x < MW && y < MH) T[y * MW + x] = t; };
-  for (let i = 0; i < Math.round(70 * K); i++) {
-    const t = [3, 3, 3, 4, 4, 2, 5][Math.floor(r() * 7)], cx = Math.floor(r() * MW), cy = Math.floor(r() * MH), rad = 1 + Math.floor(r() * 3);
-    for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) if (x * x + y * y <= rad * rad + r() * 2) set(cx + x, cy + y, t);
-  }
-  for (let i = 0; i < Math.max(1, Math.round(2 * K)); i++) { // większe jeziora z wyspą na środku (pływa się łodzią)
-    const rad = 3 + Math.floor(r() * 2), cx = rad + 2 + Math.floor(r() * (MW - 2 * rad - 4)), cy = rad + 2 + Math.floor(r() * (MH - 2 * rad - 4));
-    for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) if (x * x + y * y <= rad * rad + r() * 2) set(cx + x, cy + y, 2);
-    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x * x + y * y <= 1) set(cx + x, cy + y, 0);
-  }
-  for (let x = 0; x < MW; x++) { set(x, 0, 4); set(x, MH - 1, 4); }
-  for (let y = 0; y < MH; y++) { set(0, y, 3); set(MW - 1, y, 3); }
-  // drogi do środka i polany wokół miast
-  const road = (x0, y0, x1, y1) => {
-    let x = x0, y = y0; const mx = r() < 0.5;
-    while (x !== x1 || y !== y1) {
-      if ((mx && x !== x1) || y === y1) x += Math.sign(x1 - x); else y += Math.sign(y1 - y);
-      set(x, y, 1);
-    }
-  };
-  const players = [humanFid, ...others];
-  players.forEach((fid, i) => {
-    const [cx, cy] = corners[i];
-    for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) set(cx + x, cy + y, 0);
-    road(cx, cy + 1, MW >> 1, MH >> 1);
-    road(cx, cy + 1, corners[(i + 1) % players.length][0], corners[(i + 1) % players.length][1] + 1);
-  });
+  const players = [humanFid, ...others], L = makeLayout(MW, MH, players.length, r), corners = L.starts.map(z => [L.hubs[z].x, L.hubs[z].y]);
+  const T = G.tiles = L.T, set = (x, y, t) => { T[y * MW + x] = t; };
   // gracze, miasta, bohaterowie
   players.forEach((fid, i) => {
     const f = FMAP[fid], [x, y] = corners[i];
@@ -59,26 +33,22 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
     const town = { id: G.nextId++, owner: i, fid, x, y, name: f.capital, built: { d1: 1, tavern: 1 }, pool: {}, garrison: [], builtToday: false, spells: [1, 2, 3].flatMap(l => SPELLS.filter(q => q.level === l && !q.adv).sort(() => r() - 0.5).slice(0, l === 3 ? 1 : 2).map(q => q.id)) };
     for (const u of f.units.slice(0, 1)) town.pool[u.id] = u.growth;
     G.towns.push(town);
-    [[x - 1, y - 1], [x, y - 1], [x - 1, y]].forEach(([bx, by]) => { set(bx, by, 0); G.blockedTiles.add(bx + ',' + by); });
+    townBlock(x, y).forEach(([bx, by]) => { set(bx, by, 0); G.blockedTiles.add(bx + ',' + by); });
     set(x, y, 1);
     spawnHero(G, p, town, [{ uid: f.units[0].id, count: 18 }, { uid: f.units[1].id, count: 6 }], p.lid);
   });
   // miasta neutralne (jak w Heroes): do zdobycia, z garnizonem; pilnuje ich „gracz” bez tur
   const neutral = { id: players.length, fid: 'neutral', neutral: true, human: false, alive: false, gold: 0, res: { beton: 0, paliwo: 0, lajki: 0 }, color: '#c0cbdc', name: 'Niezależni' };
   G.players.push(neutral);
-  const spots = [[MW >> 1, (MH >> 1) + 2], [MW >> 1, 4], [MW >> 1, MH - 5], [4, MH >> 1], [MW - 5, MH >> 1]].sort((a, b) => (a[0] === MW >> 1 && a[1] === (MH >> 1) + 2 ? -1 : 0) || r() - 0.5).slice(0, 3);
-  const names = NEUTRAL_NAMES.slice(0, 8).sort(() => r() - 0.5), dug = [];
-  spots.forEach(([x, y], k) => {
-    const fid = FACTIONS[Math.floor(r() * FACTIONS.length)].id; // losowanie przed drogą: stałe ziarna kampanii dają te same mapy
-    for (let yy = -2; yy <= 2; yy++) for (let xx = -2; xx <= 2; xx++) set(x + xx, y + yy, 0);
-    if (harbors && k && hr() < 0.6) { // miasto portowe: jezioro pod bramą, po stronie z dala od środka mapy (droga idzie w drugą)
-      const sx = x < MW >> 1 ? -1 : 1, lx = x + sx * 3, ly = y + 3;
-      for (let yy = -3; yy <= 3; yy++) for (let xx = -3; xx <= 3; xx++) if (xx * xx + yy * yy <= 9 + hr() * 2 && ly + yy > y) { const X = lx + xx, Y = ly + yy; if (X >= 0 && Y >= 0 && X < MW && Y < MH) { dug.push([Y * MW + X, T[Y * MW + X]]); set(X, Y, 2); } }
-    }
-    road(x, y + 1, MW >> 1, MH >> 1);
-    addNeutralTown(G, x, y, names[k], r, fid);
-  });
-  { const L = flood(G, G.towns[0].x, G.towns[0].y); if (G.towns.some(t => !L.has(t.y * MW + t.x))) for (const [k, v] of dug) if (T[k] === 2) T[k] = v; } // port odciął miasto od lądu: zasyp jeziora portów
+  const names = NEUTRAL_NAMES.slice(0, 8).sort(() => r() - 0.5);
+  L.neutral.forEach((z, k) => addNeutralTown(G, L.hubs[z].x, L.hubs[z].y, names[k], r));
+  const open = (x, y) => passable(G, x, y) && !thingAt(G, x, y);
+  // pole wolno zastawić, gdy wolne pola dookoła nadal tworzą jedną całość: obiekt niczego nie zamyka
+  const harmless = (x, y) => {
+    const ring = D8.map(([dx, dy]) => [x + dx, y + dy]).filter(([a, b]) => open(a, b)); if (ring.length < 3) return false;
+    const seen = [ring[0]]; for (const [a, b] of seen) for (const q of ring) if (!seen.includes(q) && Math.abs(q[0] - a) < 2 && Math.abs(q[1] - b) < 2) seen.push(q);
+    return seen.length === ring.length;
+  };
   // tylko pola osiągalne z pierwszego miasta są przechodnie; większe jeziora przy lądzie dostają stocznię, ich wyspy zostają
   const land = flood(G, G.towns[0].x, G.towns[0].y), reach = new Set(land), sea = new Set(), lakes = [], keep = new Set();
   const nbr = k => D8.map(([dx, dy]) => [k % MW + dx, ((k / MW) | 0) + dy]).filter(([x, y]) => x >= 0 && y >= 0 && x < MW && y < MH).map(([x, y]) => y * MW + x);
@@ -86,53 +56,77 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
   for (let i = 0; i < MW * MH; i++) if (T[i] === 2 && !sea.has(i)) {
     const lake = flood(G, i % MW, (i / MW) | 0, true); lake.forEach(k => sea.add(k));
     const shore = [...lake].filter(k => nbr(k).some(n => land.has(n))).sort(() => r() - 0.5);
-    const yard = shore.flatMap(k => nbr(k).filter(n => land.has(n) && !nearTown(n % MW, (n / MW) | 0, 3)).flatMap(n => nbr(n).filter(a => land.has(a) && a !== n).map(a => [k, n, a])))[0];
+    const yard = shore.flatMap(k => nbr(k).filter(n => land.has(n) && T[n] !== 1 && !nearTown(n % MW, (n / MW) | 0, 3) && L.gates.every(g => Math.max(Math.abs(g.at % MW - n % MW), Math.abs(((g.at / MW) | 0) - ((n / MW) | 0))) > 1) && harmless(n % MW, (n / MW) | 0)).flatMap(n => nbr(n).filter(a => land.has(a) && a !== n).map(a => [k, n, a])))[0];
     if (lake.size < 20 || !yard) continue;
     lakes.push([...lake].filter(k => k !== yard[0])); keep.add(yard[2]); // nabrzeże stoczni wolne na wodowanie, jedno pole lądu wolne na dojście
     G.objects.push({ id: G.nextId++, x: yard[1] % MW, y: (yard[1] / MW) | 0, type: 'site', site: 'stocznia', seen: [] });
     for (const k of lake) { reach.add(k); for (const n of nbr(k)) if (!reach.has(n) && PASS.has(T[n]) && !G.blockedTiles.has(n % MW + ',' + ((n / MW) | 0))) flood(G, n % MW, (n / MW) | 0).forEach(q => reach.add(q)); }
   }
   for (let i = 0; i < MW * MH; i++) if (PASS.has(T[i]) && !reach.has(i)) T[i] = 3;
-  // obiekty
-  const free = [];
-  for (const i of reach) {
-    const x = i % MW, y = (i / MW) | 0;
-    if (T[i] === 2 || keep.has(i) || nearTown(x, y, 4) || G.blockedTiles.has(x + ',' + y) || G.objects.some(o => o.x === x && o.y === y)) continue;
-    free.push([x, y]);
+  // obiekty: nigdy na drodze ani w przejściu, z odstępem i zawsze z dojściem; straż w przejściach między strefami
+  const guard = (x, y, mul) => makeGuard(G, x, y, mul, r), dist = (o, x, y) => Math.max(Math.abs(o.x - x), Math.abs(o.y - y));
+  const add = (x, y, o) => { G.objects.push({ id: G.nextId++, x, y, ...o }); return G.objects.at(-1); };
+  for (const g of L.gates) { const x = g.at % MW, y = (g.at / MW) | 0, home = L.starts.includes(g.a) || L.starts.includes(g.b); add(x, y, { type: 'monster', gate: true }).guard = guard(x, y, home ? 2.4 : 2.8); }
+  const cells = L.hubs.map(() => []);
+  for (const i of land) { const x = i % MW, y = (i / MW) | 0; if (T[i] !== 1 && !keep.has(i) && !nearTown(x, y, 3) && L.gates.every(g => Math.max(Math.abs(g.at % MW - x), Math.abs(((g.at / MW) | 0) - y)) > 1)) cells[L.Z[i]].push([x, y]); }
+  const wild = L.hubs.map((_, z) => z).filter(z => !L.starts.includes(z)), every = L.hubs.map((_, z) => z), load = L.hubs.map(() => 0);
+  const roadNear = (x, y) => { for (let d = 1; d <= 3; d++) for (let b = -d; b <= d; b++) for (let a = -d; a <= d; a++) if (T[(y + b) * MW + x + a] === 1) return d; return 4; };
+  const BUILT = new Set(['mine', 'site', 'bank', 'agency']);
+  // najlepsze miejsce w strefie: budynki tyłem do lasu lub gór i frontem do drogi, strzeżone skarby na uboczu, luźne przy szlaku
+  const spotIn = (z, o, gap) => {
+    let best = null, bs = -Infinity;
+    for (const [x, y] of cells[z]) {
+      if (G.objects.some(q => dist(q, x, y) < (o.guard && q.guard ? gap + 1 : gap)) || !harmless(x, y)) continue;
+      const back = [[-1, -1], [0, -1], [1, -1]].filter(([a, b]) => !passable(G, x + a, y + b)).length, shut = D8.filter(([a, b]) => !passable(G, x + a, y + b)).length, rd = roadNear(x, y);
+      const sc = r() * 3 + (BUILT.has(o.type) ? back * 1.5 - rd * 1.2 + (open(x, y + 1) ? 2 : -3) : o.guard ? shut * 0.8 + rd : -rd * 0.5);
+      if (sc > bs) { bs = sc; best = [x, y]; }
+    }
+    return best;
+  };
+  // guard: mnożnik siły straży; zones: dozwolone strefy, najpierw najmniej zapełnione
+  const place = (o, zones = every) => {
+    for (const gap of [3, 2]) for (const z of zones.slice().sort((a, b) => load[a] / (cells[a].length + 1) - load[b] / (cells[b].length + 1))) {
+      const s = spotIn(z, o, gap); if (!s) continue;
+      load[z]++; const mul = o.guard, q = add(s[0], s[1], { ...o }); if (mul) q.guard = guard(q.x, q.y, mul); return q;
+    }
+    return null;
+  };
+  const site = (id, extra = {}, zones) => place({ type: 'site', site: id, seen: [], ...extra }, zones), res = (i, zones) => { const rs = RES[i % RES.length]; return place({ type: 'res', res: rs.id, amount: Math.round((3 + Math.floor(r() * 4)) * 100 / rs.value * 2) }, zones); };
+  // każda stolica ma w swojej strefie to samo: beton i kiosk pod lekką strażą oraz surowce na rozruch
+  for (const z of L.starts) {
+    place({ type: 'mine', mine: 'betoniarnia', owner: -1, guard: 0.6 }, [z]); place({ type: 'mine', mine: 'kiosk', owner: -1, guard: 0.6 }, [z]);
+    res(0, [z]); res(1, [z]); place({ type: 'gold', amount: 700 }, [z]); place({ type: 'chest', amount: 1000, guard: 0.8 }, [z]); site('mlyn', { res: 'beton' }, [z]);
   }
-  free.sort(() => r() - 0.5);
-  const guard = (x, y, mul) => makeGuard(G, x, y, mul, r);
-  const place = (o) => { if (!free.length) return { x: 1, y: 1 }; const [x, y] = free.pop(); G.objects.push({ id: G.nextId++, x, y, ...o }); return G.objects.at(-1); };
-  const nm = players.length;
-  for (let i = 0; i < Math.round((8 + nm * 3) * K); i++) { const m = MINES[i % MINES.length]; const o = place({ type: 'mine', mine: m.id, owner: -1 }); o.guard = guard(o.x, o.y, 1 + i % 3 * 0.4); }
-  for (let i = 0; i < Math.round(16 * K); i++) { const o = place({ type: 'gold', amount: 300 + Math.floor(r() * 6) * 100 }); if (r() < 0.3) o.guard = guard(o.x, o.y, 0.6); }
-  for (let i = 0; i < Math.round(15 * K); i++) { const rs = RES[i % RES.length], o = place({ type: 'res', res: rs.id, amount: Math.round((3 + Math.floor(r() * 4)) * 100 / rs.value * 2) }); if (r() < 0.25) o.guard = guard(o.x, o.y, 0.5); }
-  ARTS.slice().sort(() => r() - 0.5).slice(0, Math.min(ARTS.length, Math.round(10 * K))).forEach(a => { const o = place({ type: 'art', art: a.id }); if (r() < 0.7) o.guard = guard(o.x, o.y, 1); });
-  for (let i = 0; i < 6; i++) place({ type: 'site', site: 'obelisk', seen: [] });
-  for (let i = 0; i < Math.max(1, Math.round(2 * K)); i++) { const a = place({ type: 'site', site: 'metro', seen: [] }), b = place({ type: 'site', site: 'metro', seen: [] }); a.pair = b.id; b.pair = a.id; a.line = b.line = 'M' + (i + 1); }
-  for (let i = 0; i < Math.round(4 * K); i++) { // biura poselskie: zadania
+  for (const [x, y] of L.islands) if (reach.has(y * MW + x)) { const a = r() < 0.5; add(x, y, a ? { type: 'mine', mine: 'zappka', owner: -1 } : { type: 'chest', amount: 2000 }).guard = guard(x, y, 1); } // wyspy: nagroda dla żeglarzy
+  for (let i = 0; i < 6; i++) site('obelisk');
+  const left = () => cells[wild[Math.floor(r() * wild.length)]].filter(([x, y]) => open(x, y));
+  { let c = []; for (let i = 0; i < 20 && !c.length; i++) c = left(); const [gx, gy] = c[Math.floor(r() * c.length)] ?? [G.towns[0].x, G.towns[0].y + 2]; G.grail = { x: gx, y: gy, found: false }; for (const l of cells) { const i = l.findIndex(q => q[0] === gx && q[1] === gy); if (i >= 0) l.splice(i, 1); } } // zakopany skarb (pole bez obiektu)
+  for (let i = 0; i < Math.round(11 * K); i++) place({ type: 'mine', mine: MINES[(i + 2) % MINES.length].id, owner: -1, guard: 1 + i % 3 * 0.4 }, wild);
+  { const list = ARTS.slice().sort(() => r() - 0.5).slice(0, Math.min(ARTS.length, Math.round(9 * K))); list.forEach((a, i) => place({ type: 'art', art: a.id, ...(i % 3 ? { guard: 1 } : {}) }, i % 3 ? wild : every)); }
+  for (let i = 0; i < Math.max(2, Math.round(3 * K)); i++) { // skarbce partii: silna straż z dwóch oddziałów, bogata nagroda
+    const o = place({ type: 'bank', gold: 3000 + Math.floor(r() * 5) * 500, res: RES[Math.floor(r() * RES.length)].id, art: r() < 0.5, guard: 1.6 }, wild); if (!o) continue;
+    const b = guard(o.x, o.y, 1.2); o.guard.army.push(...b.army.filter(q => q.uid !== o.guard.army[0].uid));
+  }
+  for (let i = 0; i < Math.max(2, Math.round(3 * K)); i++) { // agencje pracy tymczasowej
+    const u = NEUTRAL.units[2 + Math.floor(r() * 5)], o = place({ type: 'agency', uid: u.id, stock: u.growth, owner: -1, guard: 1 }, wild); if (o) o.guard = { fid: 'neutral', army: [{ uid: u.id, count: u.growth * 3 }] };
+  }
+  for (let i = 0; i < Math.max(1, Math.round(2 * K)); i++) { // metro: dwie stacje w różnych strefach
+    const a = site('metro', {}, wild), b = a && site('metro', {}, every.filter(z => z !== L.Z[a.y * MW + a.x]));
+    if (!b) { if (a) G.objects.splice(G.objects.indexOf(a), 1); break; }
+    a.pair = b.id; b.pair = a.id; a.line = b.line = 'M' + (i + 1);
+  }
+  for (let i = 0; i < Math.round(3 * K); i++) { // biura poselskie: zadania
     const k = Math.floor(r() * 4), rs = RES[Math.floor(r() * RES.length)];
     const quest = [{ kind: 'res', res: rs.id, n: Math.round((8 + Math.floor(r() * 8)) * 100 / rs.value * 2) }, { kind: 'gold', n: 3000 + Math.floor(r() * 5) * 500 }, { kind: 'level', n: 4 + Math.floor(r() * 4) }, { kind: 'army', n: 8000 + Math.floor(r() * 8) * 2000 }][k];
-    place({ type: 'site', site: 'quest', seen: [], quest, reward: { gold: [4000, 0, 3000, 6000][k], art: k === 1 || k === 2, xp: 1500 } });
+    site('quest', { quest, reward: { gold: [4000, 0, 3000, 6000][k], art: k === 1 || k === 2, xp: 1500 } }, wild);
   }
-  for (let i = 0; i < Math.round(2 * K); i++) place({ type: 'site', site: 'areszt', seen: [], prisoner: (f => ({ fid: f.id, lid: Math.floor(r() * f.leaders.length) }))(FACTIONS[Math.floor(r() * FACTIONS.length)]) });
-  { const [gx, gy] = free.pop() ?? [G.towns[0].x, G.towns[0].y + 2]; G.grail = { x: gx, y: gy, found: false }; } // zakopany skarb (pole bez obiektu)
-  for (const [site, n] of [['silownia', 2], ['kurs', 2], ['rowery', 3], ['dotacje', 2], ['sondaz', 2]]) for (let i = 0; i < n; i++) place({ type: 'site', site, seen: [] });
-  for (let i = 0; i < Math.round(10 * K); i++) { const o = place({ type: 'chest', amount: 1000 + Math.floor(r() * 6) * 200 }); o.guard = guard(o.x, o.y, 1.1); }
-  for (let i = 0; i < Math.round(12 * K); i++) { const o = place({ type: 'monster' }); o.guard = guard(o.x, o.y, 0.8 + r() * 0.6); } // wędrujący neutralni
-  for (let i = 0; i < Math.round(3 * K); i++) { // skarbce partii: silna straż z dwóch oddziałów, bogata nagroda
-    const o = place({ type: 'bank', gold: 3000 + Math.floor(r() * 5) * 500, res: RES[Math.floor(r() * RES.length)].id, art: r() < 0.5 });
-    const a = guard(o.x, o.y, 1.6), b = guard(o.x, o.y, 1.2); o.guard = { fid: a.fid, army: [...a.army, ...b.army.filter(q => q.uid !== a.army[0].uid)] };
-  }
-  for (let i = 0; i < Math.round(3 * K); i++) { // agencje pracy tymczasowej
-    const u = NEUTRAL.units[2 + Math.floor(r() * 5)], o = place({ type: 'agency', uid: u.id, stock: u.growth, owner: -1 });
-    o.guard = { fid: 'neutral', army: [{ uid: u.id, count: u.growth * 3 }] };
-  }
-  // obiekty z Heroes bez straży na końcu: na ciasnej mapie przepadają one, nie kopalnie
-  for (const [site, n] of [['drzewo', 1], ['ring', 1], ['fontanna', Math.max(1, Math.round(2 * K))], ['grill', Math.max(1, Math.round(2 * K))]]) for (let i = 0; i < n; i++) place({ type: 'site', site, seen: [] });
-  for (let i = 0; i < Math.round(3 * K); i++) place({ type: 'site', site: 'mlyn', seen: [], res: RES[i % RES.length].id });
-  for (let i = 0; i < Math.round(3 * K); i++) place({ type: 'site', site: 'coach', seen: [], skill: SKILLS[Math.floor(r() * SKILLS.length)].id });
-  { const pool = SPELLS.filter(q => q.level <= 2); for (let i = 0; i < Math.round(2 * K); i++) place({ type: 'site', site: 'kapliczka', seen: [], spell: pool[Math.floor(r() * pool.length)].id }); }
+  for (let i = 0; i < Math.max(1, Math.round(2 * K)); i++) site('areszt', { prisoner: (f => ({ fid: f.id, lid: Math.floor(r() * f.leaders.length) }))(FACTIONS[Math.floor(r() * FACTIONS.length)]) }, wild);
+  for (let i = 0; i < Math.round(7 * K); i++) place({ type: 'chest', amount: 1000 + Math.floor(r() * 6) * 200, guard: 1.1 }, wild);
+  // luźne surowce i złoto: bez straży, do zebrania po drodze
+  for (let i = 0; i < Math.round(9 * K); i++) { place({ type: 'gold', amount: 300 + Math.floor(r() * 6) * 100 }); res(i); }
+  const spell = () => { const pool = SPELLS.filter(q => q.level <= 2); return pool[Math.floor(r() * pool.length)].id; };
+  const extra = ['silownia', 'kurs', 'dotacje', 'sondaz', 'coach', 'kapliczka', 'fontanna', 'grill', 'mlyn', 'ring', 'drzewo', 'rowery', 'coach', 'silownia', 'kurs', 'mlyn', 'dotacje', 'sondaz', 'kapliczka', 'fontanna', 'grill', 'coach', 'rowery', 'mlyn'];
+  for (const [i, id] of extra.slice(0, Math.round(16 * K)).entries()) site(id, id === 'mlyn' ? { res: RES[i % RES.length].id } : id === 'coach' ? { skill: SKILLS[Math.floor(r() * SKILLS.length)].id } : id === 'kapliczka' ? { spell: spell() } : {});
   for (const lake of lakes) for (let i = 0; i < 2; i++) { // dryfujące paczki: tylko z łodzi
     const k = lake[Math.floor(r() * lake.length)], x = k % MW, y = (k / MW) | 0;
     if (!G.objects.some(o => o.x === x && o.y === y)) G.objects.push({ id: G.nextId++, x, y, type: 'flotsam', amount: 400 + Math.floor(r() * 6) * 100, res: RES[Math.floor(r() * RES.length)].id });
@@ -691,7 +685,7 @@ function objValue(G, p, h, o, my) {
           : o.type === 'site' && o.site === 'quest' ? (o.done || !(o.quest.kind === 'level' ? h.level >= o.quest.n : o.quest.kind === 'army' ? my >= o.quest.n : o.quest.kind === 'gold' ? p.gold >= o.quest.n + 3000 : (p.res[o.quest.res] || 0) >= o.quest.n) ? 0 : o.reward.gold + 2000)
           : o.type === 'site' ? ({ silownia: 1500, kurs: 1500, sondaz: 1200, rowery: 0, dotacje: o.taken ? 0 : 1600, mlyn: o.taken ? 0 : 1200, drzewo: 2500, ring: 2500,
               fontanna: h.tmp?.luck ? 0 : 400, grill: h.tmp?.morale ? 0 : 400, coach: sk(h, o.skill) || Object.keys(h.skills || {}).length >= 8 ? 0 : 1200, kapliczka: (h.spells || []).includes(o.spell) ? 0 : 1000 }[o.site] || 0) * (o.seen.includes(h.id) && !['dotacje', 'mlyn'].includes(o.site) ? 0 : 1)
-          : o.type === 'monster' ? armyValue(o.guard.army) * 0.4
+          : o.type === 'monster' ? armyValue(o.guard.army) * 0.4 + (o.gate ? 1000 : 0) // straż w przejściu otwiera drogę dalej
           : o.type === 'agency' ? Math.min(p.gold, o.stock * unitCost(UNITS[o.uid])) * 0.5 + (o.owner === p.id ? 0 : 1500)
           : o.amount) || 0;
 }
@@ -741,7 +735,7 @@ export async function aiTurn(G, p, onStep) {
   for (const t of towns) aiTown(G, p, t, weekEnd || heroInTown(G, t) || G.heroes.some(h => h.owner !== p.id && Math.max(Math.abs(h.x - t.x), Math.abs(h.y - t.y)) < 10));
   // AI: pierwszy bohater zawsze, drugi, gdy kasa pozwala (jak w Heroes — zbieracz surowców), trzeci na dużej mapie
   const mine = G.heroes.filter(h => h.owner === p.id);
-  if (towns.length && (!mine.length ? p.gold >= ECON.heroCost : mine.length < (MW * MH > 1200 ? MAXH : 2) && G.day > 7 * mine.length && p.gold >= ECON.heroCost + 2000 + 2000 * mine.length)) {
+  if (towns.length && (!mine.length ? p.gold >= ECON.heroCost : mine.length < (MW * MH > 2000 ? MAXH : 2) && G.day > 7 * mine.length && p.gold >= ECON.heroCost + 2000 + 2000 * mine.length)) {
     const t = towns.find(t => !heroInTown(G, t)), free = FMAP[p.fid].leaders.map((_, i) => i).filter(i => !mine.some(h => h.lid === i));
     if (t && free.length) { p.gold -= ECON.heroCost; spawnHero(G, p, t, [{ uid: FMAP[p.fid].units[0].id, count: 10 }], free[Math.floor(G.r() * free.length)]); aiTown(G, p, t, true); }
   }

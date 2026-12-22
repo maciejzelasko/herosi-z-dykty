@@ -629,7 +629,7 @@ export const MACHINES = {
   furgonetka: { name: 'Furgonetka z Ulotkami', cost: 1000, desc: 'Strzelcy w armii mają nieograniczoną amunicję.' },
 };
 // rozmiar mapy i warunki zwycięstwa
-export const SIZES = { mala: { name: 'Mała', w: 28, h: 22 }, srednia: { name: 'Średnia', w: 36, h: 28 }, duza: { name: 'Duża', w: 48, h: 36 } };
+export const SIZES = { mala: { name: 'Mała', w: 36, h: 28 }, srednia: { name: 'Średnia', w: 46, h: 36 }, duza: { name: 'Duża', w: 60, h: 46 } };
 export const GOALS = { podboj: { name: 'Podbój', desc: 'Zdobądź stolice wszystkich rywali.' }, graal: { name: 'Złoty Kontrakt', desc: 'Znajdź Złoty Kontrakt Rządowy (obeliski + kopanie) albo podbij wszystkich.' }, bogactwo: { name: 'Bogactwo', desc: 'Zgromadź 50 000 zł w skarbcu albo podbij wszystkich.' } };
 export const goalDesc = (g, m = {}) => (g === 'bogactwo' && m.gold ? `Zgromadź ${m.gold} zł w skarbcu albo podbij wszystkich.` : GOALS[g].desc) + (m.days ? ` Termin: ${m.days} dni, potem przegrywasz.` : '');
 // Kampania: misje po kolei, stałe mapy (seed), fabuła przed i po
@@ -643,7 +643,7 @@ export const CAMPAIGN = [
   { name: 'Prawda Jest pod Ziemią', fid: 'folia', size: 'srednia', opponents: 2, difficulty: 'normalny', goal: 'graal', days: 84, seed: 3303,
     story: 'Wahadełko wskazało: gdzieś w tej krainie zakopano Złoty Kontrakt Rządowy. Obejdź obeliski, złóż mapę i wykop teczkę, zanim zrobią to „oni”. Masz dwanaście tygodni.',
     outro: 'Teczka wykopana. W środku: kontrakt na wszystko i instrukcja obsługi 5G po chińsku. Foliarze ogłaszają, że „od początku mieli rację”.' },
-  { name: 'Wielka Koalicja', fid: 'euro', size: 'duza', opponents: 3, difficulty: 'trudny', goal: 'podboj', seed: 4404,
+  { name: 'Wielka Koalicja', fid: 'euro', size: 'duza', opponents: 3, difficulty: 'trudny', goal: 'podboj', seed: 4409,
     story: 'Wybory totalne: trzech rywali, wielki kraj i dotacje, które trzeba rozdać szybciej, niż przyjdzie audyt. Zdobądź wszystkie stolice. Bruksela patrzy.',
     outro: 'Kraj zjednoczony pod jedną flagą z gwiazdkami. Pierwsza decyzja nowej władzy: norma krzywizny ogórka dla całej mapy. Koniec kampanii!' },
 ];

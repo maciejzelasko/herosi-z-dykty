@@ -316,7 +316,7 @@ async function edPlay(fromSave) {
 // ---------- gra na mapie ----------
 function start(opts = { humanFid: chosen, opponents: opp, difficulty: diff, size: msize, goal }, mission) {
   closeModal();
-  G = newGame({ ...opts, humanLid: chosenLid, harbors: mission === undefined }); // mapy kampanii bez zmian
+  G = newGame({ ...opts, humanLid: chosenLid });
   G.humanFid = chosen; G.humanLid = chosenLid; G.mission = mission;
   const v = mission !== undefined && vetFor(mission), h0 = G.heroes.find(h => h.owner === 0);
   if (v && h0) { for (const k of VKEYS) if (v[k] !== undefined) h0[k] = structuredClone(v[k]); h0.mpMax = heroBaseMp(h0.fid) + (v.mpBonus || 0); h0.mp = mpFull(G, h0); h0.mana = h0.maxMana; }
@@ -345,7 +345,7 @@ const saveInfo = key => { try { const S = JSON.parse(localStorage.getItem(key));
 $('#bSave').onclick = () => { if (G && !busy) say(saveGame() ? 'Gra zapisana. Kopia zapasowa w szufladzie biurka.' : 'Nie udało się zapisać (pamięć przeglądarki?).'); };
 // teren mapy z wtopionymi drzewami i górami; po utracie płótna przez przeglądarkę piecze się ponownie
 function bakeTerrain() {
-  G.terrain = renderTerrain(G.tiles, MW, MH, G.seed, MW * MH > 1200 ? Math.min(RES, 2) : RES); // duża mapa: lżejszy teren
+  G.terrain = renderTerrain(G.tiles, MW, MH, G.seed, Math.max(1, Math.min(RES, Math.floor(Math.sqrt(16.7e6 / (MW * MH * T * T)))))); // limit płótna w Safari: 16,7 mln pikseli
   { const x = G.terrain.getContext('2d'); x.setTransform(G.terrain.S, 0, 0, G.terrain.S, 0, 0); x.imageSmoothingEnabled = false; // drzewa i góry wtopione w teren, rzędami od góry
     const busy = new Set([...G.objects, ...G.towns].flatMap(o => [o.x + ',' + o.y, (o.x - 1) + ',' + o.y, o.x + ',' + (o.y - 1), (o.x - 1) + ',' + (o.y - 1)]));
     for (let y = 1; y < MH - 1; y++) for (let tx = 1; tx < MW - 1; tx++) {

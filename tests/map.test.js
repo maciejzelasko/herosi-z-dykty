@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as M from '../js/map.js';
 import { createBattle, autoBattle, survivors, lostValue } from '../js/battle.js';
-import { FACTIONS, FMAP } from '../js/data.js';
+import { FACTIONS, FMAP, CAMPAIGN } from '../js/data.js';
 
 const battle = cfg => { const b = createBattle(cfg); autoBattle(b); return { winner: b.winner, survivors: [survivors(b, 0), survivors(b, 1)], lost: [lostValue(b, 0), lostValue(b, 1)], sides: b.sides.map(s => ({ goldGain: s.goldGain, strike: s.strike, mana: s.hero ? s.mana : undefined })), fled: b.fled }; };
 const game = o => { const G = M.newGame({ humanFid: 'kod', ...o }); G.hooks = { battle }; return G; };
@@ -18,11 +18,43 @@ function arena(heroes) {
 }
 const at = (h, o) => h.x === o.x && h.y === o.y;
 
-test('każde miasto osiągalne lądem', () => {
-  for (let seed = 1; seed <= 60; seed++) {
-    const G = game({ seed, opponents: 1 + seed % 3, size: ['mala', 'srednia', 'duza'][seed % 3] }), seen = new Set(), q = [[G.towns[0].x, G.towns[0].y]];
-    while (q.length) { const [x, y] = q.pop(), k = x + ',' + y; if (seen.has(k) || !M.passable(G, x, y)) continue; seen.add(k); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) q.push([x + a, y + b]); }
-    for (const t of G.towns) assert.ok(seen.has(t.x + ',' + t.y), `ziarno ${seed}: ${t.name}`);
+const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]], key = (x, y) => x + ',' + y;
+// pola, na które wejdzie bohater spod bramy pierwszego miasta, omijając wszystko, co stoi na mapie (poza tym, co przepuści `through`)
+function walkable(G, through = () => false) {
+  const at = new Map([...G.objects, ...G.towns].map(o => [key(o.x, o.y), o])), seen = new Set(), q = [[G.towns[0].x, G.towns[0].y + 1]];
+  while (q.length) { const [x, y] = q.pop(), k = key(x, y), o = at.get(k); if (seen.has(k) || !M.passable(G, x, y) || (o && !through(o))) continue; seen.add(k); for (const [a, b] of D8) q.push([x + a, y + b]); }
+  return seen;
+}
+const maps = [...Array.from({ length: 90 }, (_, i) => [i + 1, { seed: (i + 1) * 31, opponents: 1 + i % 3, size: ['mala', 'srednia', 'duza'][(i / 3 | 0) % 3] }]), ...CAMPAIGN.map(m => [m.name, { ...m, humanFid: m.fid, goalGold: m.gold }])].map(([id, o]) => { const G = game(o); return [id, G, M.MW, M.MH]; });
+const next = (seen, o) => D8.some(([a, b]) => seen.has(key(o.x + a, o.y + b)));
+
+test('układ mapy: wszędzie da się dojść, drogi są puste, straże nie stoją na kupie', () => {
+  for (const [id, G, w, h] of maps) {
+    M.setSize(w, h);
+    const wet = o => G.tiles[o.y * M.MW + o.x] === 2, seen = walkable(G, o => o.gate), isles = [];
+    for (const t of G.towns) assert.ok(seen.has(key(t.x, t.y + 1)), `${id}: brak dojścia do ${t.name}`);
+    for (const o of G.objects) {
+      if (wet(o)) continue;
+      if (G.tiles[o.y * M.MW + o.x] === 1) assert.ok(o.gate, `${id}: ${o.type} ${o.site || ''} na drodze`);
+      if (!o.gate && !next(seen, o)) isles.push(o);
+      if (o.guard) assert.ok(!G.objects.some(q => q !== o && q.guard && !wet(q) && Math.max(Math.abs(q.x - o.x), Math.abs(q.y - o.y)) < 2), `${id}: straże obok siebie`);
+    }
+    assert.ok(isles.length <= 3 && isles.every(o => D8.concat(D8.map(([a, b]) => [2 * a, 2 * b])).some(([a, b]) => G.tiles[(o.y + b) * M.MW + o.x + a] === 2)), `${id}: niedostępne poza wyspami: ${isles.map(o => o.type + key(o.x, o.y))}`);
+    for (let y = 1; y < M.MH - 1; y++) for (let x = 1; x < M.MW - 1; x++) if (G.tiles[y * M.MW + x] === 1) assert.ok(D8.filter(([a, b]) => M.passable(G, x + a, y + b)).length >= 2, `${id}: droga donikąd ${x},${y}`);
+  }
+});
+
+test('strefa startowa: komplet kopalń w środku, wyjścia tylko przez straż', () => {
+  for (const [id, G, w, h] of maps) {
+    M.setSize(w, h);
+    const seen = walkable(G);
+    for (const t of G.towns.slice(1)) assert.ok(!seen.has(key(t.x, t.y + 1)), `${id}: ${t.name} dostępne z pominięciem straży`);
+    const mines = G.objects.filter(o => o.type === 'mine' && next(seen, o)).map(o => o.mine);
+    assert.ok(mines.includes('betoniarnia') && mines.includes('kiosk'), `${id}: brakuje kopalni startowej`);
+    assert.ok(G.objects.filter(o => o.gate && next(seen, o)).length >= 2, `${id}: tylko jedno wyjście`);
+    assert.equal(G.objects.filter(o => o.site === 'obelisk').length, 6);
+    assert.ok(M.passable(G, G.grail.x, G.grail.y) && !M.thingAt(G, G.grail.x, G.grail.y));
+    for (const o of G.objects) if (o.site === 'metro') assert.ok(G.objects.some(q => q.id === o.pair));
   }
 });
 
