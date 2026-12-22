@@ -355,7 +355,7 @@ export function recruit(G, t, uid, n) {
   n = Math.min(n, t.pool[base] || 0, Math.floor(p.gold / cost), ...Object.entries(unitRes(u)).map(([k, c]) => Math.floor((p.res[k] || 0) / c)));
   if (n <= 0) return 0;
   const h = heroInTown(G, t);
-  if (!addUnits(h && h.owner === t.owner ? h.army : t.garrison, uid, n)) return 0;
+  if (!(h && h.owner === t.owner && addUnits(h.army, uid, n)) && !addUnits(t.garrison, uid, n)) return 0; // pełna armia bohatera: reszta do garnizonu
   p.gold -= n * cost; payRes(p, unitRes(u), n); t.pool[base] -= n;
   return n;
 }

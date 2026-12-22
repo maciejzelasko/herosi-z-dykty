@@ -551,6 +551,23 @@ export function townSprite(f, color, S = 1) { return make('t' + f.id + color, 64
 export function hallSprite(f, color, S = 1) { return make('hall' + f.id + color, 96, 96, pt => { pt.x.scale(1.5, 1.5); drawTown(pt, f, color); }, { S }); }
 
 // ---------- mury oblężnicze (32×32) ----------
+// zamek przy bramie miasta: dwie baszty z blankami, brama i chorągwie w kolorze gracza
+export function castleSprite(f, color, S = 1) {
+  return make('castle' + f.id + color, 120, 72, pt => {
+    const { r, e, l, poly } = pt;
+    const [wall, dark] = { slab: ['lgray', 'gray'], glass: ['blue', 'dblue'], brick: ['rust', 'dred'], fence: ['gray', 'dgray'], placard: ['salmon', 'fuchsia'], foil: ['lgray', 'gray'], sheet: ['green2', 'dgreen'] }[f.wall] || ['gray', 'dgray'];
+    r(28, 26, 64, 46, wall); for (let x = 28; x < 92; x += 10) r(x, 20, 6, 7, wall); // mur nad bramą
+    for (const y of [36, 46, 56]) r(28, y, 64, 1, dark);
+    e(60, 48, 17, 15, 'black'); r(43, 48, 34, 24, 'black'); e(60, 49, 14, 13, 'dbrown'); r(46, 49, 28, 23, 'dbrown');
+    for (let x = 49; x < 74; x += 6) r(x, 38, 1.5, 34, 'ddbrown'); r(46, 54, 28, 2, 'dgray'); r(46, 64, 28, 2, 'dgray'); r(59, 38, 2, 34, 'black'); r(56, 58, 2, 3, 'amber'); r(62, 58, 2, 3, 'amber');
+    for (const X of [4, 90]) { // baszty
+      r(X, 18, 26, 54, wall); r(X + 18, 18, 8, 54, dark); for (let x = 0; x < 28; x += 8) r(X - 2 + x, 10, 6, 9, wall); r(X - 2, 17, 30, 3, dark);
+      r(X + 8, 28, 5, 9, 'black'); r(X + 9, 30, 3, 6, 'yellow'); r(X + 8, 46, 5, 9, 'black');
+      l(X + 12, 10, X + 12, 0, 'dbrown'); poly([[X + 13, 0], [X + 25, 3], [X + 13, 7]], color);
+    }
+    r(48, 28, 24, 7, color); r(50, 30, 20, 1, 'white'); r(50, 32, 14, 1, 'white'); // szyld
+  }, { S });
+}
 export function wallSprite(style, state, S = 1) {
   return make('w' + style + state, 32, 32, pt => {
     const { r, e, l } = pt;
@@ -1180,7 +1197,7 @@ const THEME = {
   folia: { sky: ['#0f2a2a', '#4f8a5a'], moon: 1, stars: 25, trails: 1, clouds: ['#5a7a6a', 3], far: '#1e3e36', near: '#12261f', sky2: 'masts', ground: ['#3a5a3a', '#26402c'], pave: '#a8b4c0', pattern: 'foil', props: ['drzewofolia', 'antena', 'znak5g', 'ul', 'piramida', 'drzewofolia'] },
   janusz: { sky: ['#f0c060', '#fff4c0'], sun: '#ffffff', clouds: ['#f8e0a0', 2], far: '#a89a8a', near: '#7a6a5e', sky2: 'halls', ground: ['#b8a45a', '#8a7a40'], pave: '#5a6070', pattern: 'parking', props: ['wozek', 'opony', 'passat', 'parasol', 'palety', 'dmuchaniec', 'sprzedam'] },
 };
-const TW = 480, TH = 300, HZ = 128; // HZ: linia horyzontu
+const TW = 480, TH = 344, HZ = 128; // HZ: linia horyzontu
 // układy budynków: x środka, y dołu; pr — miejsca na rekwizyty, lm — x punktu orientacyjnego
 const L_A = { slots: { hall2: [150, 150], hall3: [330, 150], hall: [240, 160], d5: [58, 172], d6: [422, 172], d3: [92, 222], horde: [184, 216], tavern: [300, 218], d4: [392, 222], d1: [64, 282], d2: [166, 286], bank: [318, 286] }, extra: { guild: [104, 136], market: [424, 290], smith: [36, 240] }, pr: [[18, 236], [462, 240], [240, 240], [250, 196], [460, 296], [404, 268]], lm: 60 };
 const L_C = { slots: { hall: [100, 166], hall2: [222, 144], hall3: [334, 144], d6: [432, 170], d5: [62, 228], horde: [172, 214], tavern: [290, 220], d4: [404, 228], d1: [110, 288], d3: [232, 292], d2: [350, 288], bank: [452, 292] }, extra: { guild: [162, 134], market: [231, 252], smith: [162, 252] }, pr: [[20, 280], [466, 236], [162, 252], [350, 250], [30, 180], [282, 176]], lm: 280 };
@@ -1302,6 +1319,7 @@ export function townView(f, town, color) {
     x.fillStyle = P.dbrown; for (let X = 4; X < TW; X += 20) { if (X > 196 && X < 284) continue; x.fillRect(X, TH - 12, 2, 10); } x.fillRect(0, TH - 9, 196, 1); x.fillRect(284, TH - 9, TW - 284, 1);
     regions.push({ id: 'walls', x: 0, y: TH - 16, w: TW, h: 16, built: false });
   }
+  blit(x, castleSprite(f, color, S), 240 - 61, TH - 73); regions.push({ id: 'castle', x: 182, y: TH - 70, w: 116, h: 71, built: true }); // zamek nad bramą: werbunek wszystkich jednostek
   regions.sort((a, b) => (b.y + b.h) - (a.y + a.h));
   const [hx, hy] = L.slots.hall, night = !!THEME[f.id].stars || !!THEME[f.id].moon;
   return { canvas: c, regions, W: TW, H: TH, HZ, night, street: [[hx, hy + 6], [hx, hy + 60], [240, TH - 60], [240, TH + 20]], sky: THEME[f.id].clouds[0] }; // ulica i niebo: do ożywienia widoku

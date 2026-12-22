@@ -47,3 +47,4 @@ Mapa: spacja lub E (koniec dnia), H (następny bohater), M (marsz po wyznaczonej
 - bohater pamięta cel: trasa na kilka dni wraca każdego ranka, wystarczy „Idź”
 - krainy mają różne podłoża (łąka, pustynia, śnieg, step); wyspy mają co najmniej 3×3 pola i wolny brzeg dokoła nagrody, a puste ślepe zaułki zarastają
 - obwódki na mapie: żółta = do zabrania, biała = budynek, kolor gracza = zajęte, ciemna = straż; klawisz N albo 🏷️ podpisuje wszystkie obiekty
+- miasto: klik w jego budynek na mapie otwiera widok miasta; Zamek przy bramie kupuje wszystkie jednostki (suwak albo „Kup wszystko”), Ratusz buduje

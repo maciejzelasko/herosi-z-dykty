@@ -507,7 +507,7 @@ function drawMap() {
   for (const h of G.heroes) if (h.owner !== 0 && seen(h.x, h.y)) text(h.name, h.x * T - cx + 16, h.y * T - cy - 6, { size: ts * 0.9, color: G.players[h.owner].color, box: '#181425aa' });
   if (plan?.costs && sel) { const e = plan.path.at(-1), over = plan.costs.at(-1) - sel.mp, days = over <= 0 ? 1 : 1 + Math.ceil(over / Math.max(1, mpFull(G, sel))); // ile dni drogi
     if (days > 1) text(`${days} dni`, e.x * T - cx + 16, e.y * T - cy + 4, { size: ts * 0.9, color: PAL.white, box: '#a22633dd' }); }
-  if (mouseT && !ptr && !busy) { const th = thingAt(G, mouseT.x, mouseT.y); // podpis tego, co pod kursorem
+  if (mouseT && !ptr && !busy) { const over = townOver(mouseT.x, mouseT.y), th = over ? { kind: 'town', obj: over } : thingAt(G, mouseT.x, mouseT.y); // podpis tego, co pod kursorem
     if (th && seen(mouseT.x, mouseT.y) && th.obj !== sel) text(describe(th).split(/[.(:]/)[0].trim(), mouseT.x * T - cx + 16, mouseT.y * T - cy - 4, { size: ts, color: PAL.white, box: '#181425dd' }); }
   if (dayBanner) { const k = (performance.now() - dayBanner) / 2200; if (k >= 1) dayBanner = 0; else { // napis nowego dnia
     fc.globalAlpha = Math.min(1, k * 6, (1 - k) * 3); text(`Dzień ${G.day}${(G.day - 1) % 7 === 0 ? ` · tydzień ${Math.ceil(G.day / 7)}` : ''}`, V.lw / 2, V.lh * 0.3 - (1 - k) * 6, { size: Math.max(16, minPx(30)), color: PAL.yellow, bold: true }); fc.globalAlpha = 1; } }
@@ -798,13 +798,18 @@ async function goOn() { // marsz po wyznaczonej trasie
   if (!tired) h.goal = null; // doszedł albo coś go zatrzymało
   busy = false; showGoal(); afterAction();
 }
+// miasto, którego budynek (nie bramę) widać na polu
+const townOver = (x, y) => (!G.fog || G.fog[y * MW + x]) && !thingAt(G, x, y) ? G.towns.find(t => x >= t.x - 1 && x <= t.x && y >= t.y - 2 && y <= t.y) : null;
 async function mapTap(x, y) {
   if (ED && G) { edTap(x, y); renderHud(); return; }
   if (busy || !G || G.over) return;
+  // klik w budynek: własne miasto od razu się otwiera (jak w Heroes), do cudzego prowadzi trasa przez bramę
+  const over = townOver(x, y); if (over?.owner === 0) { ptrMeet = false; townScreen(over); return; } if (over) { x = over.x; y = over.y; }
   const th = thingAt(G, x, y);
   // własny bohater: pierwsze stuknięcie wybiera; gdy inny bohater ma już do niego trasę — drugie idzie na spotkanie
   if (th?.kind === 'hero' && th.obj.owner === 0 && !(sel && th.obj !== sel && plan && plan.x === x && plan.y === y)) {
     if (sel && th.obj !== sel) { const D = distMap(G, sel), path = pathFrom(D, x, y); if (path.length && !ptrMeet) { plan = { x, y, path }; sel.goal = { x, y }; ptrMeet = true; say(`${th.obj.name}: stuknij ponownie, aby się spotkać i wymienić oddziały (albo wybierz go w panelu).`); dirty = true; return; } }
+    if (th.obj === sel) { const t = G.towns.find(t => t.owner === 0 && t.x === x && t.y === y); if (t) { ptrMeet = false; townScreen(t); return; } } // wybrany bohater stoi w bramie
     ptrMeet = false; sel = th.obj; showGoal(); renderHud(); renderPanel(); dirty = true; return;
   }
   ptrMeet = false;
@@ -984,22 +989,29 @@ function agencyScreen(o, h) {
 // ---------- miasto ----------
 function townScreen(t) {
   return new Promise(resolve => {
-    let view = 'main', note = ''; inTown = t.fid; tune();
+    let view = 'main', shown = '', note = ''; inTown = t.fid; tune();
     const p = G.players[t.owner], f = FMAP[t.fid], color = G.players[t.owner].color;
     const B = id => BUILDINGS.find(b => b.id === id);
+    const title = id => id === 'hall' ? 'Ratusz: budowanie' : id === 'castle' ? 'Zamek: kupno jednostek' : buildingName(f, B(id));
     const thumb = id => { const k = 'th' + f.id + id + color; if (!sceneCache.has(k)) { const b = B(id); sceneCache.set(k, (b.tier ? dwellingSprite(f, b.tier) : b.upgOf ? dwellingSprite(f, +b.upgOf[1], 1, true) : id.startsWith('guild') ? guildSprite(f, +id[5]) : id === 'market' ? marketSprite() : id === 'smith' ? smithSprite() : specialSprite(f, id, color)).toDataURL()); } return sceneCache.get(k); };
     const status = b => t.built[b.id] ? ['✔ zbudowano', 'good'] : missingReq(t, b).length ? ['Wymaga: ' + missingReq(t, b).map(r => buildingName(f, B(r))).join(', '), 'bad'] : t.builtToday ? ['Dziś już budowano', 'bad'] : p.gold < buildCost(G, b) ? ['Za mało złota', 'bad'] : missingRes(p, b.res).length ? ['Brak: ' + missingRes(p, b.res).join(', '), 'bad'] : ['Można budować', 'good'];
     const costTxt = b => `${buildCost(G, b)} zł ${resText(b.res)}`;
-    const buildCard = b => { const [st, cls] = status(b); return `<div class="bcard ${t.built[b.id] ? 'done' : ''}" data-a="v:${b.id}"><img src="${thumb(b.id)}" alt=""><b>${esc(buildingName(f, b))}</b><span class="muted">${costTxt(b)}</span><span class="${cls}">${esc(st)}</span></div>`; };
-    const recruitRow = u => {
-      const n = t.pool[u.base || u.id] || 0, c = unitCost(u), s = unitStatsLite(u), ok = n && p.gold >= c && !missingRes(p, unitRes(u)).length;
-      return `<div class="li">${iconHTML(unitSprite(u, false, 2), 64)}<div class="grow"><b>${esc(u.name)}</b><div class="unitinfo">Atak ${s.att} · Obrona ${s.def} · Obrażenia ${u.min}–${u.max} · Życie ${s.hp} · Szybkość ${s.spd}${u.shots ? ' · strzela' : ''}<br><i>${esc(specText(u))}</i><br>${esc(u.desc)}</div></div>
-        <span class="muted">${c} zł ${resText(unitRes(u))} · dostępnych ${n}<br>przyrost ${weeklyGrowth(t, u)}/tydz.</span><button data-a="r1:${u.id}" ${ok ? '' : 'disabled'}>Kup 1</button><button data-a="rm:${u.id}" ${ok ? '' : 'disabled'}>Kup max</button></div>`;
-    };
+    const buildCard = b => { const [st, cls] = status(b); return `<div class="bcard ${t.built[b.id] ? 'done' : ''}" data-a="v:${b.id}"><img src="${thumb(b.id)}" alt=""><b>${esc(buildingName(f, b))}</b><span class="muted">${costTxt(b)}</span>${canBuild(G, t, b) ? `<button class="main" data-a="b:${b.id}">Buduj</button>` : `<span class="${cls}">${esc(st)}</span>`}</div>`; };
+    const maxBuy = u => Math.min(t.pool[u.base || u.id] || 0, Math.floor(p.gold / unitCost(u)), ...Object.entries(unitRes(u)).map(([k, c]) => Math.floor((p.res[k] || 0) / c)));
+    // suwak z liczbą i przycisk kupna
+    const buyBox = u => { const c = unitCost(u), n = t.pool[u.base || u.id] || 0, m = maxBuy(u); return `<div class="buy"><span class="muted">${c} zł ${resText(unitRes(u))} · dostępnych <b>${n}</b> · +${weeklyGrowth(t, u)}/tydz.</span>
+      ${m ? `<input type="range" min="1" max="${m}" value="${m}" data-c="${c}" aria-label="Ile kupić: ${esc(u.name)}"><button class="main" data-a="buyu:${u.id}">Kup ${m} za ${m * c} zł</button>` : `<span class="bad">${n ? 'Nie stać cię' : 'Wykupione, nowi w poniedziałek'}</span>`}</div>`; };
+    const stats = u => { const s = unitStatsLite(u); return `Atak ${s.att} · Obrona ${s.def} · Obrażenia ${u.min}–${u.max} · Życie ${s.hp} · Szybkość ${s.spd}${u.shots ? ' · strzela' : ''}<br><i>${esc(specText(u))}</i>`; };
+    const recruitRow = u => `<div class="li">${iconHTML(unitSprite(u, false, 2), 64)}<div class="grow"><b>${esc(u.name)}</b><div class="unitinfo">${stats(u)}<br>${esc(u.desc)}</div></div>${buyBox(u)}</div>`;
+    // zamek: wszystkie jednostki miasta obok siebie; po modernizacji siedliska od razu wersja 2.0
+    const unitTile = (base, i) => { const d = B('d' + (i + 1)), has = t.built[d.id], u = t.built['u' + (i + 1)] ? UNITS[UPG[base.id]] : base; return `<div class="ucard ${has ? '' : 'none'}">${iconHTML(unitSprite(u, false, 3), 84)}<b>${esc(u.name)}</b><div class="unitinfo">${stats(u)}</div>
+      ${has ? buyBox(u) : `<span class="bad">Najpierw zbuduj: ${esc(buildingName(f, d))}</span><button data-a="v:hall">Do ratusza</button>`}</div>`; };
     const RUMORS = ['W Barze Mlecznym mówią, że kopalnie Orlentu da się przejąć bez przetargu.', 'Podobno Komornik krąży po lasach i zajmuje nawet grzyby.', 'Kelnerka szepcze: „Bóbr Budowlaniec przegryzł już trzy mury obronne”.', 'Ktoś przy stoliku twierdzi, że gołębie pracują dla obcego wywiadu.', 'Pierogi dziś ruskie. Polityka też trochę.'];
     const sub = () => {
-      if (view === 'main') return `<p class="muted">Stuknij budynek albo pusty plac budowy. Ratusz to lista wszystkich budowli.</p>`;
+      if (view === 'main') return `<p class="muted"><b>Zamek</b> przy bramie: kupno jednostek. <b>Ratusz</b>: budowanie. Inne budynki i puste place też można stuknąć.</p>`;
       if (view === 'hall') return `<h3>Ratusz — budowa <span class="muted" style="font-size:16px">(jedna dziennie)</span></h3><div class="bgrid">${BUILDINGS.map(buildCard).join('')}</div>`;
+      if (view === 'castle') { const all = f.units.map((u, i) => t.built['d' + (i + 1)] && maxBuy(t.built['u' + (i + 1)] ? UNITS[UPG[u.id]] : u)).some(Boolean), h = heroInTown(G, t);
+        return `<div class="row"><h3 class="grow">Zamek: werbunek</h3><span class="muted">Trafią do: ${h?.owner === t.owner ? esc(h.name) : 'garnizonu'}</span><button data-a="all" ${all ? '' : 'disabled'}>Kup wszystko</button></div><div class="ugrid">${f.units.map(unitTile).join('')}</div>`; }
       const b = B(view), [st, cls] = status(b), tier = b.tier;
       let html = `<div class="row"><img class="bimg" src="${thumb(b.id)}" alt=""><div class="grow"><h3>${esc(buildingName(f, b))}</h3><div class="unitinfo">${esc(buildingDesc(f, b))}</div>
         ${t.built[b.id] ? '' : `<p><span class="${cls}">${esc(st)}</span> · koszt ${costTxt(b)}</p><button class="main" data-a="b:${b.id}" ${canBuild(G, t, b) ? '' : 'disabled'}>Buduj</button>`}</div></div>`;
@@ -1028,29 +1040,33 @@ function townScreen(t) {
     slotSel = slotSplit = null; slotDivide = false;
     const rows = () => { const h = heroInTown(G, t); return [{ label: 'Garnizon', army: t.garrison, min: 0 }, ...(h ? [{ label: h.name, army: h.army, min: 1 }] : [])]; };
     const draw = () => {
-      const h = heroInTown(G, t);
-      modal(`<div class="townhead"><h2 style="color:${f.color};margin:0">${f.symbol} ${esc(t.name)}</h2><span>💰 <b>${p.gold}</b> zł · +${income(G, p)}/dzień${t.builtToday ? ' · dziś już budowano' : ''}</span><span class="sep"></span><button data-a="v:hall">Ratusz</button><button class="main" data-a="close">Wyjdź</button></div>
-        <div class="tview"><canvas id="tv"></canvas><div id="tvbar">${esc(note || 'Witamy w ' + t.name + '!')}</div></div>
+      const full = view === 'hall' || view === 'castle', top = view === shown ? $('#mbox').scrollTop : 0; shown = view; // ratusz i zamek zajmują cały ekran, bez panoramy
+      modal(`<div class="townhead"><h2 style="color:${f.color};margin:0">${f.symbol} ${esc(t.name)}</h2><span>💰 <b>${p.gold}</b> zł · +${income(G, p)}/dzień${t.builtToday ? ' · dziś już budowano' : ''}</span><span class="sep"></span>${view === 'main' ? '' : '<button data-a="v:main">◀ Miasto</button>'}${view === 'castle' ? '' : '<button data-a="v:castle">Zamek</button>'}${view === 'hall' ? '' : '<button data-a="v:hall">Ratusz</button>'}<button class="main" data-a="close">Wyjdź</button></div>
+        <div class="tview"><canvas id="tv" ${full ? 'hidden' : ''}></canvas><div id="tvbar">${esc(note || 'Witamy w ' + t.name + '!')}</div></div>
         <div class="tsub">${sub()}</div>
         ${slotsHTML(rows())}`, onAct);
+      $('#mbox').scrollTop = top; // po zakupie lista zostaje w miejscu
+      $('#mbox').querySelectorAll('.buy input').forEach(q => { q.oninput = () => { q.nextElementSibling.textContent = `Kup ${q.value} za ${q.value * q.dataset.c} zł`; }; });
       bindSlots(rows(), () => { renderPanel(); draw(); });
+      if (full) return;
       const tv = townView(f, t, color), cv = $('#tv');
       cv.width = tv.canvas.width; cv.height = tv.canvas.height; const cx = cv.getContext('2d'); cx.imageSmoothingEnabled = false; cx.scale(cv.width / tv.W, cv.height / tv.H);
-      const selR = view !== 'main' && view !== 'hall' && tv.regions.find(r => r.id === view);
+      const selR = view !== 'main' && tv.regions.find(r => r.id === view);
       townLife(cv, cx, tv, selR, f);
       const hitAt = e => { const rc = cv.getBoundingClientRect(), x = (e.clientX - rc.left) * tv.W / rc.width, y = (e.clientY - rc.top) * tv.H / rc.height; return tv.regions.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h); };
-      cv.onclick = e => { const r = hitAt(e); if (!r) return; view = r.id; note = r.id === 'hall' ? 'Ratusz' : buildingName(f, B(r.id)) + (r.built ? '' : ' — plac budowy'); draw(); };
-      cv.onmousemove = e => { const r = hitAt(e); $('#tvbar').textContent = r ? (r.id === 'hall' ? 'Ratusz: lista budowli' : buildingName(f, B(r.id)) + (r.built ? '' : ' (do zbudowania)')) : note || t.name; cv.style.cursor = r ? 'pointer' : 'default'; };
+      cv.onclick = e => { const r = hitAt(e); if (!r) return; view = r.id; note = title(r.id) + (r.built === false ? ' — plac budowy' : ''); draw(); };
+      cv.onmousemove = e => { const r = hitAt(e); $('#tvbar').textContent = r ? title(r.id) + (r.built === false ? ' (do zbudowania)' : '') : note || t.name; cv.style.cursor = r ? 'pointer' : 'default'; };
     };
-    const onAct = a => {
+    const onAct = (a, el) => {
       const [k, id] = a.split(':');
-      if (k === 'v') { view = id; note = id === 'hall' ? 'Ratusz' : buildingName(f, B(id)); }
-      if (k === 'b' && build(G, t, B(id))) { sfx('build'); note = buildingName(f, B(id)) + ': ' + pick(['budowa zakończona przed terminem. Podejrzane.', 'przecięto wstęgę nożyczkami z dotacji.', 'gotowe! Wykonawca już wysłał fakturę korygującą.']); say(note); }
+      const hire = (u, n) => { const got = recruit(G, t, u.id, n); if (got) { note = `Kupiono: ${got} × ${u.name}.`; say(note); } else note = 'Brak miejsca: bohater i garnizon mają już po 7 oddziałów.'; };
+      if (k === 'buyu') hire(UNITS[id], +el.previousElementSibling.value);
+      if (k === 'all') for (const [i, u] of [...f.units.entries()].reverse()) { const q = t.built['u' + (i + 1)] ? UNITS[UPG[u.id]] : u; if (t.built['d' + (i + 1)] && maxBuy(q)) hire(q, 9999); } // najpierw najsilniejsi
+      if (k === 'v') { view = id; note = id === 'main' ? '' : title(id); }
+      if (k === 'b' && build(G, t, B(id))) { sfx('build'); note = buildingName(f, B(id)) + ': ' + pick(['budowa zakończona przed terminem. Podejrzane.', 'przecięto wstęgę nożyczkami z dotacji.', 'gotowe! Wykonawca już wysłał fakturę korygującą.']); say(note); if (view === 'hall') view = 'main'; } // nowy budynek od razu widać w panoramie
       if (k === 'mach') { const h = heroInTown(G, t), m = MACHINES[id]; if (h && m && p.gold >= m.cost && !h.machines?.[id]) { p.gold -= m.cost; (h.machines ||= {})[id] = true; sfx('build'); } }
       if (k === 'sell' || k === 'buy') { const n = +a.split(':')[2], [sp, bp] = MARKET[id]; if (k === 'sell' && p.res[id] >= n) { p.res[id] -= n; p.gold += n * sp; } if (k === 'buy' && p.gold >= n * bp) { p.gold -= n * bp; p.res[id] += n; } }
       if (k === 'up') { const h = heroInTown(G, t), arm = id === 'h' ? h?.army : t.garrison; if (arm) upgradeStack(G, t, arm, +a.split(':')[2]); }
-      if (k === 'r1') recruit(G, t, id, 1);
-      if (k === 'rm') recruit(G, t, id, 9999);
       const spot = heroInTown(G, t) ? gateSpot(t) : [t.x, t.y]; // miasto zajęte: nowy bohater staje przed bramą
       if (k === 'hire' && spot && G.players[0].gold >= ECON.heroCost && G.heroes.filter(x => x.owner === 0).length < MAXH) { G.players[0].gold -= ECON.heroCost; sel = spawnHero(G, G.players[0], { ...t, x: spot[0], y: spot[1] }, [{ uid: f.units[0].id, count: 10 }], +id, f.id); reveal(G); say(`${sel.name} wraca do gry. „Nie ma ludzi niezastąpionych, są tylko nieprzepłaceni.”`); }
       if (k === 'close') { inTown = null; tune(); closeModal(); renderHud(); renderPanel(); dirty = true; resolve(); return; }

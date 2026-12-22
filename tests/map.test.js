@@ -120,3 +120,9 @@ test('marsz: walk mówi, czy zabrakło ruchu przed celem', async () => {
   assert.equal(await go(30), true); assert.ok(h.x > 5 && h.x < 30);
   h.mp = 18; assert.equal(await go(h.x + 2), undefined);
 });
+
+test('werbunek: przy pełnej armii bohatera jednostki idą do garnizonu', () => {
+  const G = game({ opponents: 1, seed: 5 }), t = G.towns[0], h = M.heroInTown(G, t), u = FMAP.kod.units[0];
+  h.army = ['euro', 'front'].flatMap(f => FMAP[f].units.map(q => ({ uid: q.id, count: 1 }))).slice(0, 7); G.players[0].gold = 1e5; t.pool[u.id] = 4;
+  assert.equal(M.recruit(G, t, u.id, 4), 4); assert.deepEqual(t.garrison, [{ uid: u.id, count: 4 }]); assert.equal(h.army.length, 7);
+});

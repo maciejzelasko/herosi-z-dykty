@@ -158,3 +158,12 @@ ul.abil { margin: 4px 0; padding-left: 20px; }
 #panel .edbar { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; align-items: center; }
 #panel .edbar button { padding: 4px 8px; font-size: 13px; }
 @media (hover: none) { .keys { display: none; } }
+
+/* zamek: karty jednostek z suwakiem zakupu */
+.ugrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.ucard { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; background: var(--panel2); border: 2px solid #181425; padding: 8px; }
+.ucard.none canvas, .ucard.none img { filter: grayscale(1) brightness(.6); }
+.ucard .buy, .ucard > button { margin-top: auto; }
+.buy { display: flex; flex-direction: column; gap: 4px; width: 100%; max-width: 260px; font-size: 14px; }
+.buy input { width: 100%; min-height: 28px; accent-color: #feae34; }
+#tv[hidden] { display: none; }
