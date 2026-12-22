@@ -48,3 +48,4 @@ Mapa: spacja lub E (koniec dnia), H (następny bohater), M (marsz po wyznaczonej
 - krainy mają różne podłoża (łąka, pustynia, śnieg, step); wyspy mają co najmniej 3×3 pola i wolny brzeg dokoła nagrody, a puste ślepe zaułki zarastają
 - obwódki na mapie: żółta = do zabrania, biała = budynek, kolor gracza = zajęte, ciemna = straż; klawisz N albo 🏷️ podpisuje wszystkie obiekty
 - miasto: klik w jego budynek na mapie otwiera widok miasta; Zamek przy bramie kupuje wszystkie jednostki (suwak albo „Kup wszystko”), Ratusz buduje
+- ekrany mają adresy (`#/menu`, `#/kampania/2`, `#/mapa`, `#/miasto/3/zamek`, `js/router.js`): Wstecz zamyka okno, miasto, a na końcu grę; odświeżenie strony wraca do gry z tej karty, w bitwie do ostatniego zapisu sesji

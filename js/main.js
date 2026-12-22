@@ -6,6 +6,7 @@ import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, cr
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, groundMap, landDeco, rimmed, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
 import { PASS, MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero, heroBaseMp, makeGuard, placeTown, addNeutralTown, townBlock, NEUTRAL_NAMES } from './map.js';
 import { testBalansu } from './balance.js';
+import { createRouter } from './router.js';
 
 const $ = s => document.querySelector(s);
 const px = $('#px'), fx = $('#fx'), pc = px.getContext('2d'), fc = fx.getContext('2d');
@@ -110,8 +111,9 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 // ---------- menu i odprawa ----------
 let chosen = 'kod', chosenLid = 0, opp = 2, diff = 'normalny', msize = 'srednia', goal = 'podboj';
+const leaveMap = () => { screen = 'menu'; G = null; ED = null; renderHud(); };
 function menu() {
-  screen = 'menu'; G = null; renderHud();
+  leaveMap(); at('menu');
   const cards = FACTIONS.map(f => `<button class="fcard ${f.id === chosen ? 'sel' : ''}" data-a="f:${f.id}" style="border-color:${f.color}">
     <span class="row" style="margin:0">${iconHTML(unitSpriteFor(f), 44)}<span class="sym" style="color:${f.color}">${f.symbol}</span></span>
     <b>${esc(f.name)}</b><span class="muted">${esc(f.capital)}</span></button>`).join('');
@@ -121,7 +123,7 @@ function menu() {
     <div class="row"><span>Poziom:</span>${Object.entries(DIFF).map(([k, d]) => `<button data-a="d:${k}" class="${k === diff ? 'main' : ''}">${d.name}</button>`).join('')}</div>
     <div class="row"><span>Mapa:</span>${Object.entries(SIZES).map(([k, d]) => `<button data-a="m:${k}" class="${k === msize ? 'main' : ''}">${d.name}</button>`).join('')}<span>Cel:</span>${Object.entries(GOALS).map(([k, d]) => `<button data-a="g:${k}" title="${esc(d.desc)}" class="${k === goal ? 'main' : ''}">${d.name}</button>`).join('')}</div>
     <div class="row"><span>Przeciwnicy:</span>${[1, 2, 3].map(n => `<button data-a="o:${n}" class="${n === opp ? 'main' : ''}">${n}</button>`).join('')}
-      <span class="sep"></span>${saveInfo(SAVE) ? `<button data-a="load" title="${esc(saveInfo(SAVE))}">Wczytaj</button>` : ''}${saveInfo(AUTO) ? `<button data-a="auto" title="${esc(saveInfo(AUTO))}">Autozapis</button>` : ''}<button data-a="bal">Test balansu</button><button data-a="camp">📜 Kampania</button><button data-a="ed">🗺 Edytor</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
+      <span class="sep"></span>${saveInfo(SES) && !savedOver(SES) ? `<button class="main" data-a="ses" title="${esc(saveInfo(SES))}">↩ Wróć do gry</button>` : ''}${saveInfo(SAVE) ? `<button data-a="load" title="${esc(saveInfo(SAVE))}">Wczytaj</button>` : ''}${saveInfo(AUTO) ? `<button data-a="auto" title="${esc(saveInfo(AUTO))}">Autozapis</button>` : ''}<button data-a="bal">Test balansu</button><button data-a="camp">📜 Kampania</button><button data-a="ed">🗺 Edytor</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
   a => {
     if (a.startsWith('f:')) { chosen = a.slice(2); chosenLid = 0; menu(); }
     else if (a.startsWith('o:')) { opp = +a.slice(2); menu(); }
@@ -134,10 +136,12 @@ function menu() {
     else if (a === 'ed') editorMenu();
     else if (a === 'load') loadGame(SAVE);
     else if (a === 'auto') loadGame(AUTO);
+    else if (a === 'ses') loadGame(SES);
   });
 }
 const unitSpriteFor = f => heroPortrait(f);
 function briefing() {
+  at('odprawa/' + chosen);
   const f = FMAP[chosen];
   const units = f.units.map(u => `<div class="li">${iconHTML(unitSprite(u, false, 2), 52)}<div class="grow"><b>${esc(u.name)}</b> <span class="muted">poz. ${u.tier}${u.shots ? ' · strzela' : ''}</span><div class="unitinfo">${esc(u.desc)} <i>(${esc(specText(u))})</i></div></div></div>`).join('');
   modal(`<img class="scene" src="${sceneURL(f, f.color)}" alt="">
@@ -158,8 +162,10 @@ const leaderCards = (f, sel, act, dis = () => false) => f.leaders.map((L, i) => 
   <span class="row" style="margin:0">${iconHTML(heroPortrait(f, i), 56)}<b>${esc(L.name)}</b></span>
   <span class="tag" style="color:${f.color}">${esc(L.abilityName)}</span><span class="unitinfo">${esc(abilityText(L))} (raz na bitwę)</span></button>`).join('');
 function balanceScreen() {
+  at('balans');
   modal('<h2>Test balansu</h2><p>Liczę bitwy AI kontra AI… (to chwilę potrwa)</p>');
   setTimeout(() => {
+    if (router.path !== 'balans') return; // gracz zdążył wyjść
     const rows = testBalansu(36, () => {});
     modal(`<h2>Test balansu</h2><p class="muted">Każda para frakcji: 36 bitew, połowa z zamianą stron, wszystkie pary przywódców, armie z 1–4 tygodni rozwoju. W konsoli: <code>testBalansu(liczba)</code>.</p>
       <table><tr><th>Frakcja</th><th class="num">Wygrane</th><th class="num">Bitwy</th><th class="num">%</th></tr>
@@ -176,12 +182,14 @@ const vetFor = i => { try { const v = JSON.parse(localStorage.getItem(VET)); ret
 const vetText = v => `${v.name}, poz. ${v.level} · atak ${v.att} · obrona ${v.def} · ${Object.keys(v.skills || {}).length} umiejętności · ${(v.arts || []).length} artefaktów`;
 const campDone = () => { try { return +localStorage.getItem(CAMP) || 0; } catch { return 0; } };
 function campaignScreen() {
+  at('kampania');
   const done = campDone();
   modal(`<h2>📜 Kampania</h2><p class="muted">Cztery misje po kolei: każda na stałej mapie, z własnym celem. Ukończona misja odblokowuje następną.</p>
     <div class="list">${CAMPAIGN.map((m, i) => { const f = FMAP[m.fid]; return `<button class="li" data-a="m:${i}" style="text-align:left" ${i > done ? 'disabled' : ''}>${iconHTML(heroPortrait(f), 44)}<div class="grow"><b>${i + 1}. ${esc(m.name)}</b> ${i < done ? '✅' : i > done ? '🔒' : '▶'} <span class="unitinfo">${esc(f.name)} · mapa ${esc(SIZES[m.size].name.toLowerCase())} · ${esc(DIFF[m.difficulty].name.toLowerCase())} · ${esc(goalDesc(m.goal, m))}</span></div></button>`; }).join('')}</div>
     <div class="row"><button data-a="back">◀ Wróć</button></div>`, a => { if (a === 'back') menu(); else if (a.startsWith('m:')) { chosenLid = 0; missionBriefing(+a.slice(2)); } });
 }
 function missionBriefing(i) {
+  at('kampania/' + (i + 1));
   const m = CAMPAIGN[i], f = FMAP[m.fid];
   modal(`<img class="scene" src="${sceneURL(f, f.color)}" alt="">
     <h2 style="color:${f.color}">Misja ${i + 1}: ${esc(m.name)}</h2>
@@ -212,6 +220,7 @@ const EOBJ = [ // [id, nazwa, (x, y) => obiekt, na wodzie?]
   ['pirates', '🏴 Piraci (woda)', (x, y) => ({ type: 'monster', guard: makeGuard(G, x, y, 1) }), true],
 ];
 function editorMenu() {
+  at('edytor');
   const has = saveInfo(MAPKEY);
   modal(`<h2>🗺 Edytor map</h2><p class="muted">Nowa mapa powstaje z ustawień menu (frakcja, rozmiar, przeciwnicy, cel). Potem malujesz teren i stawiasz obiekty: wybierz narzędzie na dolnym pasku i stukaj w pola. Przeciąganie przesuwa widok.</p>
     ${has ? `<p>Zapisana mapa: <b>${esc(has)}</b></p>` : ''}
@@ -220,7 +229,7 @@ function editorMenu() {
     if (a === 'new') { closeModal(); G = newGame({ humanFid: chosen, humanLid: chosenLid, opponents: opp, difficulty: diff, size: msize, goal }); G.humanFid = chosen; G.humanLid = chosenLid; enterGame(); }
     else loadGame(MAPKEY);
     if (a === 'play') return edPlay(true);
-    ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); say('Edytor: wybierz narzędzie na dolnym pasku i stukaj w mapę.');
+    at('edytor/mapa'); ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); say('Edytor: wybierz narzędzie na dolnym pasku i stukaj w mapę.');
   });
 }
 function edPanel() {
@@ -309,8 +318,8 @@ function edUnreach() {
 }
 async function edPlay(fromSave) {
   const bad = edUnreach();
-  if (bad.length && (await G.hooks.choose('Mapa ma wyspy bez drogi', `Lądem nie dojdziesz do: ${bad.map(t => t.name).join(', ')}. Bez stoczni i łodzi mogą być nie do zdobycia.`, ['Graj mimo to', 'Wróć do edycji'])) !== 0) { if (fromSave) { ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); } return; }
-  ED = null; G.fog = new Uint8Array(MW * MH); reveal(G);
+  if (bad.length && (await G.hooks.choose('Mapa ma wyspy bez drogi', `Lądem nie dojdziesz do: ${bad.map(t => t.name).join(', ')}. Bez stoczni i łodzi mogą być nie do zdobycia.`, ['Graj mimo to', 'Wróć do edycji'])) !== 0) { if (fromSave) { at('edytor/mapa'); ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); } return; }
+  ED = null; at('mapa'); G.fog = new Uint8Array(MW * MH); reveal(G); saveGame(SES);
   sel = G.heroes.find(h => h.owner === 0); renderHud(); renderPanel(); dirty = true;
   say('Gra na twojej mapie. Kartograf życzy powodzenia.');
 }
@@ -322,28 +331,32 @@ function start(opts = { humanFid: chosen, opponents: opp, difficulty: diff, size
   G.humanFid = chosen; G.humanLid = chosenLid; G.mission = mission;
   const v = mission !== undefined && vetFor(mission), h0 = G.heroes.find(h => h.owner === 0);
   if (v && h0) { for (const k of VKEYS) if (v[k] !== undefined) h0[k] = structuredClone(v[k]); h0.mpMax = heroBaseMp(h0.fid) + (v.mpBonus || 0); h0.mp = mpFull(G, h0); h0.mana = h0.maxMana; }
-  enterGame();
+  enterGame(); at('mapa'); saveGame(SES);
   if (v && h0) say(`${h0.name} przejmuje doświadczenie weterana: poziom ${h0.level}.`);
   say(`Dzień 1. ${FMAP[chosen].leaders[chosenLid].name}: ${FMAP[chosen].leaders[chosenLid].quote}${mission !== undefined ? ` Misja: ${goalDesc(G.goal, { gold: G.goalGold, days: G.days })}` : ''}`);
 }
 // zapis gry w przeglądarce (localStorage): stan bez płócien i funkcji
 const SAVE = 'herosi-zapis', AUTO = 'herosi-autozapis';
+const SES = 'herosi-sesja', store = key => key === SES ? sessionStorage : localStorage; // sesja: gra z tej karty, wraca po odświeżeniu strony i nie rusza zapisów
+const savedOver = key => { try { return !!JSON.parse(store(key).getItem(key)).over; } catch { return false; } };
 function saveGame(key = SAVE) {
   try {
     const S = { ...G, hooks: undefined, terrain: undefined, r: undefined, pendingWeek: undefined, tiles: [...G.tiles], fog: G.fog ? [...G.fog] : null, blockedTiles: [...G.blockedTiles], log: G.log.slice(-30), savedAt: new Date().toLocaleString('pl-PL') };
-    localStorage.setItem(key, JSON.stringify(S)); return true;
+    store(key).setItem(key, JSON.stringify(S)); return true;
   } catch { return false; }
 }
 function loadGame(key) {
-  let S; try { S = JSON.parse(localStorage.getItem(key)); } catch { S = null; }
-  if (!S) { say('Brak zapisu.'); return; }
+  let S; try { S = JSON.parse(store(key).getItem(key)); } catch { S = null; }
+  if (!S) { say('Brak zapisu.'); return false; }
   closeModal();
   setSize(S.mw || 36, S.mh || 28);
   G = { ...S, tiles: Uint8Array.from(S.tiles), fog: S.fog ? Uint8Array.from(S.fog) : null, blockedTiles: new Set(S.blockedTiles), r: mulberry((S.seed + S.day * 7919) >>> 0) };
   chosen = G.humanFid || G.players[0].fid; chosenLid = G.humanLid || 0;
   enterGame(); showGoal(); renderPanel(); say(`Wczytano grę: dzień ${G.day}.`);
+  if (key !== MAPKEY) { at('mapa'); if (key !== SES) saveGame(SES); afterAction(); } // zaległy awans albo koniec gry
+  return true;
 }
-const saveInfo = key => { try { const S = JSON.parse(localStorage.getItem(key)); return S ? `${FMAP[S.players[0].fid].short}, dzień ${S.day} (${S.savedAt || ''})` : null; } catch { return null; } };
+const saveInfo = key => { try { const S = JSON.parse(store(key).getItem(key)); return S ? `${FMAP[S.players[0].fid].short}, dzień ${S.day} (${S.savedAt || ''})` : null; } catch { return null; } };
 $('#bSave').onclick = () => { if (G && !busy) say(saveGame() ? 'Gra zapisana. Kopia zapasowa w szufladzie biurka.' : 'Nie udało się zapisać (pamięć przeglądarki?).'); };
 // teren mapy z wtopionymi drzewami i górami; po utracie płótna przez przeglądarkę piecze się ponownie
 function bakeTerrain() {
@@ -905,6 +918,7 @@ document.addEventListener('click', e => { if (e.target.closest('button:not(:disa
 // Przegląd królestwa jak w Heroes 3: zakładki bohaterów, miast i skarbca
 let kTab = 'h';
 function kingdom() {
+  at('krolestwo');
   const p = G.players[0], ri = resIncome(G, p), towns = G.towns.filter(t => t.owner === 0), heroes = G.heroes.filter(h => h.owner === 0), goal = GOALS[G.goal] || GOALS.podboj;
   const slots = army => `<div class="kslots">${[...Array(7)].map((_, i) => { const a = army[i]; return a ? `<div class="kslot" title="${esc(UNITS[a.uid].name)}">${iconHTML(unitSprite(UNITS[a.uid], false, 2), 36)}<span class="n">${a.count}</span></div>` : '<div class="kslot empty"></div>'; }).join('')}</div>`;
   const stat = (label, v) => `<span><i>${label}</i><b>${v}</b></span>`;
@@ -931,7 +945,7 @@ function kingdom() {
     <div class="klist">${kTab === 'h' ? heroes.map(heroCard).join('') || '<p class="muted">Brak bohaterów — najmij kogoś w Barze Mlecznym.</p>' : kTab === 't' ? towns.map(townCard).join('') || '<p class="muted">Brak miast.</p>' : treasury}</div>
     <div class="row"><span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, a => {
     if (a.startsWith('tab:')) { kTab = a.slice(4); return kingdom(); }
-    closeModal();
+    closeModal(); at('mapa');
     if (a === 'puzzle') return puzzleScreen();
     if (a === 'rank') return ranking();
     if (a.startsWith('t:')) townScreen(G.towns.find(t => t.id === +a.slice(2)));
@@ -946,7 +960,7 @@ async function endDay() {
     say(`Tura: ${FMAP[p.fid].name}…`);
     await aiTurn(G, p, (h, from) => { if (!(G.fog?.[h.y * MW + h.x] || G.fog?.[from.y * MW + from.x])) { dirty = true; return; } centerSoft(h); return march(h, from, 110); }); // widoczny marsz rywala (kamera za nim), poza mgłą bez zwłoki
   }
-  if (!G.over) { newDay(G); say(`Dzień ${G.day}.`); dayBanner = performance.now(); if (sel && G.heroes.includes(sel)) centerOn(sel); saveGame(AUTO); } // kamera wraca do twojego bohatera
+  if (!G.over) { newDay(G); say(`Dzień ${G.day}.`); dayBanner = performance.now(); if (sel && G.heroes.includes(sel)) centerOn(sel); saveGame(AUTO); saveGame(SES); } // kamera wraca do twojego bohatera
   busy = false; showGoal(); afterAction();
 }
 function gameOver() {
@@ -987,9 +1001,12 @@ function agencyScreen(o, h) {
 }
 
 // ---------- miasto ----------
-function townScreen(t) {
+let town = null; // otwarte miasto: { t, show(widok z adresu), close() }
+const TVIEW = { zamek: 'castle', ratusz: 'hall' }, viewOf = v => TVIEW[v] || (BUILDINGS.some(b => b.id === v) ? v : 'main');
+function townScreen(t, v) {
   return new Promise(resolve => {
-    let view = 'main', shown = '', note = ''; inTown = t.fid; tune();
+    let view = viewOf(v), shown = '', note = ''; inTown = t.fid; tune();
+    town = { t, show: v => { view = viewOf(v); note = view === 'main' ? '' : title(view); draw(); }, close: () => onAct('close') };
     const p = G.players[t.owner], f = FMAP[t.fid], color = G.players[t.owner].color;
     const B = id => BUILDINGS.find(b => b.id === id);
     const title = id => id === 'hall' ? 'Ratusz: budowanie' : id === 'castle' ? 'Zamek: kupno jednostek' : buildingName(f, B(id));
@@ -1040,6 +1057,7 @@ function townScreen(t) {
     slotSel = slotSplit = null; slotDivide = false;
     const rows = () => { const h = heroInTown(G, t); return [{ label: 'Garnizon', army: t.garrison, min: 0 }, ...(h ? [{ label: h.name, army: h.army, min: 1 }] : [])]; };
     const draw = () => {
+      at(`miasto/${t.id}` + (view === 'main' ? '' : '/' + (Object.keys(TVIEW).find(k => TVIEW[k] === view) || view)));
       const full = view === 'hall' || view === 'castle', top = view === shown ? $('#mbox').scrollTop : 0; shown = view; // ratusz i zamek zajmują cały ekran, bez panoramy
       modal(`<div class="townhead"><h2 style="color:${f.color};margin:0">${f.symbol} ${esc(t.name)}</h2><span>💰 <b>${p.gold}</b> zł · +${income(G, p)}/dzień${t.builtToday ? ' · dziś już budowano' : ''}</span><span class="sep"></span>${view === 'main' ? '' : '<button data-a="v:main">◀ Miasto</button>'}${view === 'castle' ? '' : '<button data-a="v:castle">Zamek</button>'}${view === 'hall' ? '' : '<button data-a="v:hall">Ratusz</button>'}<button class="main" data-a="close">Wyjdź</button></div>
         <div class="tview"><canvas id="tv" ${full ? 'hidden' : ''}></canvas><div id="tvbar">${esc(note || 'Witamy w ' + t.name + '!')}</div></div>
@@ -1069,7 +1087,7 @@ function townScreen(t) {
       if (k === 'up') { const h = heroInTown(G, t), arm = id === 'h' ? h?.army : t.garrison; if (arm) upgradeStack(G, t, arm, +a.split(':')[2]); }
       const spot = heroInTown(G, t) ? gateSpot(t) : [t.x, t.y]; // miasto zajęte: nowy bohater staje przed bramą
       if (k === 'hire' && spot && G.players[0].gold >= ECON.heroCost && G.heroes.filter(x => x.owner === 0).length < MAXH) { G.players[0].gold -= ECON.heroCost; sel = spawnHero(G, G.players[0], { ...t, x: spot[0], y: spot[1] }, [{ uid: f.units[0].id, count: 10 }], +id, f.id); reveal(G); say(`${sel.name} wraca do gry. „Nie ma ludzi niezastąpionych, są tylko nieprzepłaceni.”`); }
-      if (k === 'close') { inTown = null; tune(); closeModal(); renderHud(); renderPanel(); dirty = true; resolve(); return; }
+      if (k === 'close') { town = inTown = null; tune(); closeModal(); at('mapa'); renderHud(); renderPanel(); dirty = true; resolve(); return; }
       renderHud(); renderPanel(); draw();
     };
     draw();
@@ -1468,5 +1486,38 @@ function drawBattle() {
 // ---------- start ----------
 fx.addEventListener('contextmenu', e => e.preventDefault());
 document.fonts?.ready.then(() => { dirty = true; });
-layout(); requestAnimationFrame(frame); menu();
+// adresy: Wstecz zamyka okno, miasto i wreszcie grę (stan zostaje w sesji); w bitwie i w trakcie marszu nie działa
+const GAME = ['mapa', 'miasto', 'krolestwo'], inGame = p => GAME.includes(p.split('/')[0]);
+function show(path, prev) {
+  const [a, b, c] = path.split('/');
+  if (screen === 'battle') { say('Z bitwy nie ma wyjścia przyciskiem Wstecz. Jest „Uciekaj”.'); return false; }
+  if (town) {
+    if (a === 'miasto' && +b === town.t.id) return town.show(c);
+    town.close(); if (busy) return at('mapa'); // miasto otwarte w trakcie marszu: najpierw marsz się kończy
+    at(path);
+  } else if (!$('#modal').hidden && G && !G.over && inGame(prev)) { // okno na mapie: Wstecz je zamyka, a pytania wymagające decyzji zostają
+    $('#mbox').querySelector('[data-a="x"], [data-a="close"]')?.click();
+    if (prev !== 'krolestwo' || !$('#modal').hidden) return false;
+    at(path);
+  }
+  if (busy) return false;
+  if (ED) { if (!confirm('Wyjść z edytora? Niezapisane zmiany mapy przepadną.')) return false; leaveMap(); }
+  if (GAME.includes(a)) {
+    if (!G && !loadGame(SES) && !loadGame(AUTO)) return menu();
+    if (!$('#modal').hidden) return at('mapa'); // awans albo koniec gry ma pierwszeństwo
+    const t = a === 'miasto' && G.towns.find(t => t.id === +b && t.owner === 0);
+    if (t) townScreen(t, c); else if (a === 'krolestwo') kingdom(); else at('mapa');
+    return;
+  }
+  if (G && inGame(prev)) saveGame(SES);
+  leaveMap();
+  if (a === 'kampania') { if (CAMPAIGN[b - 1] && b - 1 <= campDone()) { chosenLid = 0; missionBriefing(b - 1); } else campaignScreen(); }
+  else if (a === 'odprawa') { if (FACTIONS.some(f => f.id === b) && b !== chosen) { chosen = b; chosenLid = 0; } briefing(); }
+  else if (a === 'edytor') editorMenu(); else if (a === 'balans') balanceScreen(); else menu();
+}
+const router = createRouter(window, show);
+function at(path) { router.at(path); }
+// odświeżenie albo zamknięcie karty: zapis tylko wtedy, gdy nic się nie dzieje (w bitwie zostaje poprzedni)
+addEventListener('pagehide', () => { if (G && !ED && inGame(router.path) && screen === 'map' && (!busy || town)) saveGame(SES); });
+layout(); requestAnimationFrame(frame); router.start();
 window.HzD = { get G() { return G; }, get BT() { return BT; }, battle: battleHook, edTap: (x, y) => { edTap(x, y); renderHud(); } }; // do debugowania w konsoli
