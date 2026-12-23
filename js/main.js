@@ -1,12 +1,14 @@
 // UI: mapa, bitwa, miasto, menu. Grafika na niskiej rozdzielczości + warstwa tekstu w pełnej rozdzielczości.
-import { SKILLS, SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, goalDesc, CAMPAIGN, GRAAL, DIFF, artById, UPG, abilityText, SPELLS, SPELLN, ARTS, artText, MARKET, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText, buildingName, buildingDesc } from './data.js';
+import { SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, goalDesc, CAMPAIGN, GRAAL, DIFF, artById, UPG, abilityText, SPELLN, artText, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText } from './data.js';
 import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js';
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
-import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, decoSprite, objSprite, obstacleSprite, shadowSprite, tileMark, renderTerrain, groundMap, landDeco, rimmed, renderField, hitSprite, corpseSprite, projectileSprite, propSprite, townScene, townView, dwellingSprite, specialSprite, guildSprite, marketSprite, smithSprite } from './gfx.js';
-import { PASS, MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, canBuild, build, recruit, heroInTown, spawnHero, MAXH, mergeGarrison, armyValue, addUnits, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingReq, canUpgrade, upgradeStack, upgCost, missingRes, buildCost, resIncome, reveal, giveArt, dismissHero, heroBaseMp, makeGuard, placeTown, addNeutralTown, townBlock, NEUTRAL_NAMES } from './map.js';
+import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, objSprite, obstacleSprite, shadowSprite, renderTerrain, groundMap, landDeco, rimmed, renderField, hitSprite, corpseSprite, projectileSprite, townScene } from './gfx.js';
+import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, heroInTown, MAXH, armyValue, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingRes, resIncome, giveArt, dismissHero, heroBaseMp } from './map.js';
 import { testBalansu } from './balance.js';
 import { createRouter } from './router.js';
+import { ED, MAPKEY, LAND, editorMenu, edPanel, edTap, closeEditor } from './editor.js';
+import { town, inTown, townScreen } from './town.js';
 
 const $ = s => document.querySelector(s);
 const px = $('#px'), fx = $('#fx'), pc = px.getContext('2d'), fc = fx.getContext('2d');
@@ -21,14 +23,13 @@ const vis = (x, y) => ({ x: x + (y & 1) * 0.5, y: (y * HEX.ry + 2) / T });
 const svis = (st, x = st.x, y = st.y) => { const v = vis(x, y); if (st?.u.sp.big) v.x += st.side ? 0.5 : -0.5; return v; };
 const stById = id => BT.b.stacks.find(q => q.id === id);
 const bTop = () => screen === 'battle' ? TOP : 0, bSide = () => screen === 'battle' ? SIDE : 0;
-let screen = 'menu', G = null, sel = null, plan = null, cam = { x: 0, y: 0 }, busy = false, dirty = true;
+export let screen = 'menu', G = null, sel = null, plan = null, cam = { x: 0, y: 0 }, busy = false, dirty = true;
 let V = { lw: 200, lh: 150, scale: 2, css: 2, dpr: 1, ox: 0, oy: 0 }; // scale: piksele urządzenia na piksel grafiki
 let BT = null; // stan bitwy w UI
 const floats = []; // latające liczby {x,y,text,color,t0}
 
 // ---------- układ i pętla ----------
-let inTown = null; // frakcja otwartego miasta: gra jej motyw
-const tune = () => music(screen === 'battle' ? (BT?.b.walls ? 'siege' : 'battle') : screen === 'map' ? (inTown ? 'town_' + inTown : 'map') : null);
+export const tune = () => music(screen === 'battle' ? (BT?.b.walls ? 'siege' : 'battle') : screen === 'map' ? (inTown ? 'town_' + inTown : 'map') : null);
 function layout() {
   tune();
   const r = $('#view').getBoundingClientRect(), dpr = V.dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -83,36 +84,37 @@ function drawFloats(ox = 0, oy = 0) {
 const float = (x, y, text, color = '#fee761') => floats.push({ x, y, text, color, t0: performance.now() });
 
 // ---------- komunikaty ----------
-function say(s) {
+export function say(s) {
   const t = $('#ticker'), d = document.createElement('div');
   d.textContent = s; t.append(d);
   while (t.children.length > 3) t.firstChild.remove();
 }
-function modal(html, onclick) {
+export function modal(html, onclick) {
   $('#mbox').innerHTML = html; $('#modal').hidden = false;
   $('#mbox').onclick = e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) onclick?.(b.dataset.a, b); };
   $('#mbox').scrollTop = 0;
 }
-const closeModal = () => { $('#modal').hidden = true; $('#mbox').onclick = null; };
+export const closeModal = () => { $('#modal').hidden = true; $('#mbox').onclick = null; };
 function icon(sprite, size = 36) {
   const c = document.createElement('canvas'); c.width = sprite.width; c.height = sprite.height; c.className = 'ico';
   c.getContext('2d').drawImage(sprite, 0, 0); c.style.width = c.style.height = size + 'px';
   return c;
 }
 const iconURL = new WeakMap(); // sprite → data URL (przegląd królestwa rysuje dziesiątki ikon)
-const iconHTML = (sprite, size = 36) => { if (!iconURL.has(sprite)) { const c = document.createElement('canvas'); c.width = sprite.width; c.height = sprite.height; c.getContext('2d').drawImage(sprite, 0, 0); iconURL.set(sprite, c.toDataURL()); } return `<img src="${iconURL.get(sprite)}" width="${size}" height="${size}" style="image-rendering:pixelated" alt="">`; };
-const sceneCache = new Map();
+export const iconHTML = (sprite, size = 36) => { if (!iconURL.has(sprite)) { const c = document.createElement('canvas'); c.width = sprite.width; c.height = sprite.height; c.getContext('2d').drawImage(sprite, 0, 0); iconURL.set(sprite, c.toDataURL()); } return `<img src="${iconURL.get(sprite)}" width="${size}" height="${size}" style="image-rendering:pixelated" alt="">`; };
+export const sceneCache = new Map();
 function sceneURL(f, color) {
   const k = f.id + color;
   if (!sceneCache.has(k)) sceneCache.set(k, townScene(f, color, [f.units[0], f.units[2], f.units[1], f.units[3]]).toDataURL());
   return sceneCache.get(k);
 }
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------- menu i odprawa ----------
-let chosen = 'kod', chosenLid = 0, opp = 2, diff = 'normalny', msize = 'srednia', goal = 'podboj';
-const leaveMap = () => { screen = 'menu'; G = null; ED = null; renderHud(); };
-function menu() {
+export let chosen = 'kod', chosenLid = 0, opp = 2, diff = 'normalny', msize = 'srednia', goal = 'podboj';
+export const setGame = g => { G = g; }, setSel = h => { sel = h; }, redraw = () => { dirty = true; }, refreshMini = () => { miniBase = null; dirty = true; };
+const leaveMap = () => { screen = 'menu'; G = null; closeEditor(); renderHud(); };
+export function menu() {
   leaveMap(); at('menu');
   const cards = FACTIONS.map(f => `<button class="fcard ${f.id === chosen ? 'sel' : ''}" data-a="f:${f.id}" style="border-color:${f.color}">
     <span class="row" style="margin:0">${iconHTML(unitSpriteFor(f), 44)}<span class="sym" style="color:${f.color}">${f.symbol}</span></span>
@@ -158,7 +160,7 @@ function briefing() {
   a => { if (a === 'back') menu(); if (a === 'start') start(); if (a.startsWith('l:')) { chosenLid = +a.slice(2); briefing(); } });
 }
 // karty przywódców: portret, imię, umiejętność (odprawa i Bar Mleczny)
-const leaderCards = (f, sel, act, dis = () => false) => f.leaders.map((L, i) => `<button class="fcard lcard ${i === sel ? 'sel' : ''}" data-a="${act}:${i}" style="border-color:${f.color}" ${dis(i) ? 'disabled' : ''}>
+export const leaderCards = (f, sel, act, dis = () => false) => f.leaders.map((L, i) => `<button class="fcard lcard ${i === sel ? 'sel' : ''}" data-a="${act}:${i}" style="border-color:${f.color}" ${dis(i) ? 'disabled' : ''}>
   <span class="row" style="margin:0">${iconHTML(heroPortrait(f, i), 56)}<b>${esc(L.name)}</b></span>
   <span class="tag" style="color:${f.color}">${esc(L.abilityName)}</span><span class="unitinfo">${esc(abilityText(L))} (raz na bitwę)</span></button>`).join('');
 function balanceScreen() {
@@ -202,128 +204,6 @@ function missionBriefing(i) {
   a => { if (a === 'back') campaignScreen(); if (a === 'start') { chosen = m.fid; start({ humanFid: m.fid, opponents: m.opponents, difficulty: m.difficulty, size: m.size, goal: m.goal, goalGold: m.gold, days: m.days, seed: m.seed }, i); } if (a.startsWith('l:')) { chosenLid = +a.slice(2); missionBriefing(i); } });
 }
 
-// ---------- edytor map: malowanie terenu i stawianie obiektów na wygenerowanej mapie ----------
-const MAPKEY = 'herosi-mapa', LAND = [...PASS];
-let ED = null, edBake = 0;
-const edN = {}, edCycle = k => (edN[k] = (edN[k] || 0) + 1) - 1;
-const ETERR = [[0, '🌿 Trawa'], [1, '🟫 Droga'], [5, '🏜 Piasek'], [6, '❄️ Śnieg'], [7, '🍂 Step'], [2, '🌊 Woda'], [3, '🌲 Las'], [4, '⛰ Góry']];
-const EOBJ = [ // [id, nazwa, (x, y) => obiekt, na wodzie?]
-  ['gold', '💰 Złoto', () => ({ type: 'gold', amount: 1000 })],
-  ['chest', '📦 Skrzynia', (x, y) => ({ type: 'chest', amount: 1500, guard: makeGuard(G, x, y, 1.1) })],
-  ['res', '🧱 Surowiec', () => { const r = RESOURCES[edCycle('res') % RESOURCES.length]; return { type: 'res', res: r.id, amount: Math.round(900 / r.value) }; }],
-  ['mine', '⛏ Kopalnia', (x, y) => ({ type: 'mine', mine: MINES[edCycle('mine') % MINES.length].id, owner: -1, guard: makeGuard(G, x, y, 1.2) })],
-  ['monster', '👹 Banda', (x, y) => ({ type: 'monster', guard: makeGuard(G, x, y, 1) })],
-  ['art', '✦ Artefakt', (x, y) => { const a = ARTS.find(a => !G.objects.some(o => o.art === a.id) && !G.heroes.some(h => (h.arts || []).includes(a.id))); return a && { type: 'art', art: a.id, guard: makeGuard(G, x, y, 1) }; }],
-  ...['silownia', 'kurs', 'sondaz', 'drzewo', 'ring', 'fontanna', 'grill', 'dotacje', 'stocznia'].map(id => [id, SITES[id].name, () => ({ type: 'site', site: id, seen: [] })]),
-  ['mlyn', SITES.mlyn.name, () => ({ type: 'site', site: 'mlyn', seen: [], res: RESOURCES[edCycle('mlyn') % RESOURCES.length].id })],
-  ['flotsam', '📦 Paczka (woda)', () => ({ type: 'flotsam', amount: 600, res: RESOURCES[edCycle('fl') % RESOURCES.length].id }), true],
-  ['pirates', '🏴 Piraci (woda)', (x, y) => ({ type: 'monster', guard: makeGuard(G, x, y, 1) }), true],
-];
-function editorMenu() {
-  at('edytor');
-  const has = saveInfo(MAPKEY);
-  modal(`<h2>🗺 Edytor map</h2><p class="muted">Nowa mapa powstaje z ustawień menu (frakcja, rozmiar, przeciwnicy, cel). Potem malujesz teren i stawiasz obiekty: wybierz narzędzie na dolnym pasku i stukaj w pola. Przeciąganie przesuwa widok.</p>
-    ${has ? `<p>Zapisana mapa: <b>${esc(has)}</b></p>` : ''}
-    <div class="row"><button data-a="back">◀ Wróć</button><span class="sep"></span>${has ? '<button data-a="edit">Edytuj zapisaną</button><button data-a="play">Zagraj na zapisanej ▶</button>' : ''}<button class="main" data-a="new">Nowa mapa</button></div>`, a => {
-    if (a === 'back') return menu();
-    if (a === 'new') { closeModal(); G = newGame({ humanFid: chosen, humanLid: chosenLid, opponents: opp, difficulty: diff, size: msize, goal }); G.humanFid = chosen; G.humanLid = chosenLid; enterGame(); }
-    else loadGame(MAPKEY);
-    if (a === 'play') return edPlay(true);
-    at('edytor/mapa'); ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); say('Edytor: wybierz narzędzie na dolnym pasku i stukaj w mapę.');
-  });
-}
-function edPanel() {
-  const p = $('#panel'), b = (id, txt) => `<button data-ed="${id}" class="${ED.tool === id ? 'main' : ''}">${esc(txt)}</button>`;
-  p.innerHTML = `<div class="edbar">${ETERR.map(([v, n]) => b('t' + v, n)).join('')}${b('erase', '🧽 Gumka')}</div><div class="edbar">${EOBJ.map(([id, n]) => b(id, n)).join('')}</div>
-    <div class="edbar">${b('move', ED.pick ? `✋ Przenieś: ${ED.pick.name} → stuknij cel` : '✋ Przenieś miasto/bohatera')}${b('town', '🏘 Miasto neutralne')}${b('owner', '🚩 Właściciel miasta')}</div>
-    <div class="edbar"><button data-ed="clear">🧹 Usuń wszystkie obiekty</button><span class="sep"></span><button data-ed="save">💾 Zapisz mapę</button><button data-ed="quit">✖ Wyjdź</button><button class="main" data-ed="play">Zagraj ▶</button></div>`;
-  p.querySelectorAll('[data-ed]').forEach(el => el.onclick = () => {
-    const a = el.dataset.ed;
-    if (a === 'save') { const ok = saveGame(MAPKEY); say(ok ? 'Mapa zapisana. Znajdziesz ją w menu: 🗺 Edytor.' : 'Nie udało się zapisać mapy.'); return; }
-    if (a === 'quit') { ED = null; return menu(); }
-    if (a === 'play') return edPlay();
-    if (a === 'clear') { G.objects = []; edRebake(); renderHud(); say('Mapa wyczyszczona z obiektów. Miasta i bohaterowie zostają.'); return; }
-    ED.tool = a; ED.pick = null; edPanel();
-  });
-}
-function edRebake() { clearTimeout(edBake); edBake = setTimeout(() => { if (G) { bakeTerrain(); miniBase = null; dirty = true; } }, 400); dirty = true; }
-function edTap(x, y) {
-  const t = ED.tool, i = y * MW + x, obj = G.objects.find(o => o.x === x && o.y === y);
-  if (x < 1 || y < 1 || x >= MW - 1 || y >= MH - 1) return say('Brzegu mapy nie ruszamy.');
-  const fixed = G.towns.some(q => q.x === x && q.y === y) || G.blockedTiles.has(x + ',' + y) || G.heroes.some(h => h.x === x && h.y === y);
-  const town = G.towns.find(q => q.x === x && q.y === y), hero = G.heroes.find(h => h.x === x && h.y === y);
-  if (t === 'move' || t === 'town' || t === 'owner') return edTown(t, x, y, town, hero);
-  if (t === 'erase' && town) {
-    if (!G.players[town.owner].neutral) return say('Usunąć można tylko miasto neutralne. Stolice graczy przenieś albo oddaj.');
-    if (hero) return say('W mieście stoi bohater.');
-    for (const [bx, by] of townBlock(x, y)) G.blockedTiles.delete(bx + ',' + by);
-    G.towns.splice(G.towns.indexOf(town), 1); edRebake(); renderHud(); return say(`${town.name} znika z mapy.`);
-  }
-  if (t === 'erase') { if (!obj) return say('Tu nie ma czego zmazać.'); G.objects.splice(G.objects.indexOf(obj), 1); }
-  else if (/^t\d$/.test(t)) {
-    if (fixed) return say('Pod miastem i bohaterem terenu nie zmienisz.');
-    const v = +t.slice(1), wasWet = G.tiles[i] === 2; G.tiles[i] = v;
-    if (obj && (v === 3 || v === 4 || (v === 2) !== wasWet)) G.objects.splice(G.objects.indexOf(obj), 1); // obiekt nie pasuje do nowego terenu
-  } else {
-    const def = EOBJ.find(e => e[0] === t);
-    if (fixed || obj) return say('Pole zajęte.');
-    if (def[3] ? G.tiles[i] !== 2 : !LAND.includes(G.tiles[i])) return say(def[3] ? 'To stawia się na wodzie.' : 'To stawia się na lądzie (trawa, droga, piasek, śnieg, step).');
-    const o = def[2](x, y); if (!o) return say('Wszystkie artefakty już leżą na mapie.');
-    G.objects.push({ id: G.nextId++, x, y, ...o });
-  }
-  edRebake();
-}
-// miasta i bohaterowie: przenoszenie (dwa stuknięcia), nowe miasto neutralne, zmiana właściciela
-const edFree = (x, y, self) => x >= 1 && y >= 1 && x < MW - 1 && y < MH - 1 && LAND.concat(3).includes(G.tiles[y * MW + x])
-  && !G.objects.some(o => o.x === x && o.y === y) && !G.towns.some(q => q !== self && (q.x === x && q.y === y || townBlock(q.x, q.y).some(([bx, by]) => bx === x && by === y)))
-  && !G.heroes.some(h => h !== self && h.x === x && h.y === y);
-const edTownFits = (x, y, self) => edFree(x, y, self) && townBlock(x, y).every(([bx, by]) => edFree(bx, by, self) && !G.heroes.some(h => h.x === bx && h.y === by));
-function edTown(t, x, y, town, hero) {
-  if (t === 'owner') {
-    if (!town) return say('Stuknij miasto.');
-    if (hero) return say('W mieście stoi bohater — najpierw go przenieś.');
-    const owners = G.players.filter(p => p.alive || p.neutral).map(p => p.id), i = owners.indexOf(town.owner);
-    town.owner = owners[(i + 1) % owners.length];
-    if (G.players[town.owner].neutral && !town.garrison.length) town.garrison = [{ uid: FMAP[town.fid].units[0].id, count: 30 }, { uid: FMAP[town.fid].units[1].id, count: 12 }];
-    renderHud(); dirty = true; return say(`${town.name}: teraz ${G.players[town.owner].neutral ? 'niezależne' : G.players[town.owner].name}.`);
-  }
-  if (t === 'town') {
-    if (!edTownFits(x, y)) return say('Miasto potrzebuje wolnego lądu: to pole oraz pola nad nim i po lewej.');
-    const name = NEUTRAL_NAMES.find(n => !G.towns.some(q => q.name === n)) || 'Nowe Osiedle';
-    addNeutralTown(G, x, y, name); edRebake(); renderHud(); return say(`Nowe miasto neutralne: ${name}.`);
-  }
-  if (!ED.pick) { // przenoszenie: pierwsze stuknięcie wybiera
-    const pick = hero || town; if (!pick) return say('Stuknij miasto albo bohatera.');
-    ED.pick = pick; edPanel(); return say(`${pick.name}: stuknij nowe miejsce.${hero && town ? ' Stuknij to samo pole jeszcze raz, żeby przenieść całe miasto.' : ''}`);
-  }
-  if (ED.pick === hero && town) { ED.pick = town; edPanel(); return say(`${town.name} (z bohaterem): stuknij nowe miejsce.`); }
-  const p = ED.pick; ED.pick = null; edPanel();
-  if (G.towns.includes(p)) {
-    if (!edTownFits(x, y, p)) return say('Tu się nie zmieści: miasto potrzebuje wolnego lądu (pole, nad nim i po lewej).');
-    const inside = G.heroes.filter(h => h.x === p.x && h.y === p.y);
-    placeTown(G, p, x, y); inside.forEach(h => { h.x = x; h.y = y; });
-  } else {
-    const tw = G.towns.find(q => q.x === x && q.y === y);
-    if (tw) { if (tw.owner !== p.owner || G.heroes.some(h => h !== p && h.x === x && h.y === y)) return say('Bohater wejdzie tylko do własnego, pustego miasta.'); }
-    else if (!edFree(x, y, p) || G.tiles[y * MW + x] === 3 || G.blockedTiles.has(x + ',' + y)) return say('Bohater stanie tylko na wolnym lądzie.');
-    p.x = x; p.y = y;
-  }
-  edRebake(); renderHud(); say(`${p.name}: nowe miejsce ${x}, ${y}.`);
-}
-// miasta, do których nie da się dojść lądem od twojej stolicy (obiekty pomijamy — da się je pokonać)
-function edUnreach() {
-  const t0 = G.towns[0], seen = new Set([t0.y * MW + t0.x]), q = [[t0.x, t0.y]];
-  while (q.length) { const [x, y] = q.pop(); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy, k = ny * MW + nx; if (!seen.has(k) && passable(G, nx, ny)) { seen.add(k); q.push([nx, ny]); } } }
-  return G.towns.filter(t => !seen.has(t.y * MW + t.x));
-}
-async function edPlay(fromSave) {
-  const bad = edUnreach();
-  if (bad.length && (await G.hooks.choose('Mapa ma wyspy bez drogi', `Lądem nie dojdziesz do: ${bad.map(t => t.name).join(', ')}. Bez stoczni i łodzi mogą być nie do zdobycia.`, ['Graj mimo to', 'Wróć do edycji'])) !== 0) { if (fromSave) { at('edytor/mapa'); ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); } return; }
-  ED = null; at('mapa'); G.fog = new Uint8Array(MW * MH); reveal(G); saveGame(SES);
-  sel = G.heroes.find(h => h.owner === 0); renderHud(); renderPanel(); dirty = true;
-  say('Gra na twojej mapie. Kartograf życzy powodzenia.');
-}
-
 // ---------- gra na mapie ----------
 function start(opts = { humanFid: chosen, opponents: opp, difficulty: diff, size: msize, goal }, mission) {
   closeModal();
@@ -337,15 +217,15 @@ function start(opts = { humanFid: chosen, opponents: opp, difficulty: diff, size
 }
 // zapis gry w przeglądarce (localStorage): stan bez płócien i funkcji
 const SAVE = 'herosi-zapis', AUTO = 'herosi-autozapis';
-const SES = 'herosi-sesja', store = key => key === SES ? sessionStorage : localStorage; // sesja: gra z tej karty, wraca po odświeżeniu strony i nie rusza zapisów
+export const SES = 'herosi-sesja', store = key => key === SES ? sessionStorage : localStorage; // sesja: gra z tej karty, wraca po odświeżeniu strony i nie rusza zapisów
 const savedOver = key => { try { return !!JSON.parse(store(key).getItem(key)).over; } catch { return false; } };
-function saveGame(key = SAVE) {
+export function saveGame(key = SAVE) {
   try {
     const S = { ...G, hooks: undefined, terrain: undefined, r: undefined, pendingWeek: undefined, tiles: [...G.tiles], fog: G.fog ? [...G.fog] : null, blockedTiles: [...G.blockedTiles], log: G.log.slice(-30), savedAt: new Date().toLocaleString('pl-PL') };
     store(key).setItem(key, JSON.stringify(S)); return true;
   } catch { return false; }
 }
-function loadGame(key) {
+export function loadGame(key) {
   let S; try { S = JSON.parse(store(key).getItem(key)); } catch { S = null; }
   if (!S) { say('Brak zapisu.'); return false; }
   closeModal();
@@ -356,10 +236,10 @@ function loadGame(key) {
   if (key !== MAPKEY) { at('mapa'); if (key !== SES) saveGame(SES); afterAction(); } // zaległy awans albo koniec gry
   return true;
 }
-const saveInfo = key => { try { const S = JSON.parse(store(key).getItem(key)); return S ? `${FMAP[S.players[0].fid].short}, dzień ${S.day} (${S.savedAt || ''})` : null; } catch { return null; } };
+export const saveInfo = key => { try { const S = JSON.parse(store(key).getItem(key)); return S ? `${FMAP[S.players[0].fid].short}, dzień ${S.day} (${S.savedAt || ''})` : null; } catch { return null; } };
 $('#bSave').onclick = () => { if (G && !busy) say(saveGame() ? 'Gra zapisana. Kopia zapasowa w szufladzie biurka.' : 'Nie udało się zapisać (pamięć przeglądarki?).'); };
 // teren mapy z wtopionymi drzewami i górami; po utracie płótna przez przeglądarkę piecze się ponownie
-function bakeTerrain() {
+export function bakeTerrain() {
   G.terrain = renderTerrain(G.tiles, MW, MH, G.seed, Math.max(1, Math.min(RES, Math.floor(Math.sqrt(16.7e6 / (MW * MH * T * T)))))); // limit płótna w Safari: 16,7 mln pikseli
   { const x = G.terrain.getContext('2d'); x.setTransform(G.terrain.S, 0, 0, G.terrain.S, 0, 0); x.imageSmoothingEnabled = false; // drzewa i góry wtopione w teren, rzędami od góry
     const busy = new Set([...G.objects, ...G.towns].flatMap(o => [o.x + ',' + o.y, (o.x - 1) + ',' + o.y, o.x + ',' + (o.y - 1), (o.x - 1) + ',' + (o.y - 1)]));
@@ -384,7 +264,7 @@ function bakeTerrain() {
     deco.sort((a, b) => a[0] - b[0]).forEach(([, img, dx, dy, k]) => blit(x, img, dx, dy, k)); }
   G.terrain.addEventListener?.('contextrestored', () => { if (G) { bakeTerrain(); dirty = true; } });
 }
-function enterGame() {
+export function enterGame() {
   mini.width = MW; mini.height = MH; miniBase = null;
   G.hooks = { battle: battleHook, msg: say, townVisit: t => townScreen(t), agency: (o, h) => agencyScreen(o, h), week: ev => { G.pendingWeek = ev; }, meet: (a, b) => meetScreen(a, b), info: (title, text) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">OK</button></div>`, () => { closeModal(); r(); })), puzzle: () => { G.pendingPuzzle = true; }, choose: (title, text, opts) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span>${opts.map((o, i) => `<button class="${i ? '' : 'main'}" data-a="${i}">${esc(o)}</button>`).join('')}</div>`, a => { closeModal(); r(+a); })), join: (o, h, cost) => joinOffer(o, h, cost) };
   screen = 'map'; layout(); // najpierw skala ekranu — od niej zależy rozdzielczość terenu
@@ -552,7 +432,7 @@ mini.addEventListener('pointerdown', e => {
   clampCam(); miniTick = 0; dirty = true; e.stopPropagation();
 });
 
-function renderHud() {
+export function renderHud() {
   const hud = $('#hud'), on = screen === 'map' && G;
   mini.style.display = on ? '' : 'none';
   if (on && ED) { for (const id of ['#bHero', '#bTown', '#bEnd', '#bKing', '#bSave']) $(id).style.display = 'none'; const side = $('#side'); if (side.style.display !== 'none') { side.style.display = 'none'; layout(); } hud.innerHTML = `<b>🗺 Edytor map</b><span class="muted">${MW}×${MH} · ${G.towns.length} miast · ${G.objects.length} obiektów</span>`; return; }
@@ -584,7 +464,7 @@ function renderSide() {
     b.onclick = () => { cam.x = t.x * T + 16 - V.lw / 2; cam.y = t.y * T + 16 - V.lh / 2; clampCam(); dirty = true; };
     b.ondblclick = () => { if (!busy) townScreen(t); }; });
 }
-function renderPanel() {
+export function renderPanel() {
   const p = $('#panel');
   if (screen !== 'map' || !G) return;
   if (ED) return edPanel();
@@ -674,7 +554,8 @@ function stackMenu(army, i) {
 // sloty armii jak w Heroes: klik = zaznacz, klik w inny slot = przenieś / zamień / połącz; Shift+klik albo tryb „Dziel” = podział
 // rows: [{ label, army, min }] — min: ile oddziałów rząd musi zachować (bohater 1, garnizon 0)
 let slotSel = null, slotSplit = null, slotDivide = false;
-function slotsHTML(rows) {
+export const resetSlots = () => { slotSel = slotSplit = null; slotDivide = false; };
+export function slotsHTML(rows) {
   const cell = (r, i) => { const st = rows[r].army[i], on = slotSel && slotSel.r === r && slotSel.i === i;
     return `<div class="slot${on ? ' on' : ''}${st ? '' : ' empty'}" data-slot="${r}:${i}" title="${st ? esc(UNITS[st.uid].name) + ' × ' + st.count : 'pusty slot'}">${st ? iconHTML(unitSprite(UNITS[st.uid], false, 2), 52) + `<span class="n">${st.count}</span>` : ''}</div>`; };
   const sp = slotSplit && rows[slotSplit.from.r].army[slotSplit.from.i];
@@ -693,7 +574,7 @@ function slotMove(rows, from, to, n) {
   if (leaves) { if (from.r === to.r) { src.push(src.splice(from.i, 1)[0]); return true; } if (dst.length >= 7 || !canLeave) return false; src.splice(from.i, 1); dst.push(st); return true; }
   if (dst.length >= 7) return false; st.count -= n; dst.push({ uid: st.uid, count: n }); return true;
 }
-function bindSlots(rows, draw) {
+export function bindSlots(rows, draw) {
   const box = $('#mbox .slots'); if (!box) return;
   const redraw = () => { const y = $('#mbox').scrollTop; draw(); $('#mbox').scrollTop = y; }; // modal() przewija na górę
   $('#slotN')?.addEventListener('input', e => { $('#slotV').textContent = e.target.value; });
@@ -715,7 +596,7 @@ function bindSlots(rows, draw) {
 // spotkanie dwóch bohaterów gracza: przenoszenie oddziałów (każdy musi zachować choć jeden)
 function meetScreen(a, b) {
   return new Promise(resolve => {
-    slotSel = slotSplit = null; slotDivide = false;
+    resetSlots();
     const rows = [{ label: a.name, army: a.army, min: 1 }, { label: b.name, army: b.army, min: 1 }];
     // artefakty: kliknięcie przekazuje drugiemu bohaterowi
     const arts = (h, k) => `<p><b>${esc(h.name)}:</b> ${(h.arts || []).map(id => { const q = artById(id); return `<button class="tag" data-a="art:${k}:${id}" title="${esc(artText(q))} — kliknij, żeby oddać">${esc(q.name)} →</button>`; }).join(' ') || '<span class="muted">brak artefaktów</span>'}</p>`;
@@ -726,7 +607,7 @@ function meetScreen(a, b) {
   });
 }
 // plotki w tawernie (jak Gildia Złodziei): ranking partii; im więcej tawern, tym więcej szczegółów
-function rankingHTML() {
+export function rankingHTML() {
   const ps = G.players.filter(p => p.alive && !p.neutral), info = G.towns.filter(t => t.owner === 0 && t.built.tavern).length;
   const army = p => G.heroes.filter(h => h.owner === p.id).reduce((v, h) => v + armyValue(h.army), 0) + G.towns.filter(t => t.owner === p.id).reduce((v, t) => v + armyValue(t.garrison), 0);
   const place = (p, f) => 1 + ps.filter(q => f(q) > f(p)).length;
@@ -1000,128 +881,6 @@ function agencyScreen(o, h) {
   });
 }
 
-// ---------- miasto ----------
-let town = null; // otwarte miasto: { t, show(widok z adresu), close() }
-const TVIEW = { zamek: 'castle', ratusz: 'hall' }, viewOf = v => TVIEW[v] || (BUILDINGS.some(b => b.id === v) ? v : 'main');
-function townScreen(t, v) {
-  return new Promise(resolve => {
-    let view = viewOf(v), shown = '', note = ''; inTown = t.fid; tune();
-    town = { t, show: v => { view = viewOf(v); note = view === 'main' ? '' : title(view); draw(); }, close: () => onAct('close') };
-    const p = G.players[t.owner], f = FMAP[t.fid], color = G.players[t.owner].color;
-    const B = id => BUILDINGS.find(b => b.id === id);
-    const title = id => id === 'hall' ? 'Ratusz: budowanie' : id === 'castle' ? 'Zamek: kupno jednostek' : buildingName(f, B(id));
-    const thumb = id => { const k = 'th' + f.id + id + color; if (!sceneCache.has(k)) { const b = B(id); sceneCache.set(k, (b.tier ? dwellingSprite(f, b.tier) : b.upgOf ? dwellingSprite(f, +b.upgOf[1], 1, true) : id.startsWith('guild') ? guildSprite(f, +id[5]) : id === 'market' ? marketSprite() : id === 'smith' ? smithSprite() : specialSprite(f, id, color)).toDataURL()); } return sceneCache.get(k); };
-    const status = b => t.built[b.id] ? ['✔ zbudowano', 'good'] : missingReq(t, b).length ? ['Wymaga: ' + missingReq(t, b).map(r => buildingName(f, B(r))).join(', '), 'bad'] : t.builtToday ? ['Dziś już budowano', 'bad'] : p.gold < buildCost(G, b) ? ['Za mało złota', 'bad'] : missingRes(p, b.res).length ? ['Brak: ' + missingRes(p, b.res).join(', '), 'bad'] : ['Można budować', 'good'];
-    const costTxt = b => `${buildCost(G, b)} zł ${resText(b.res)}`;
-    const buildCard = b => { const [st, cls] = status(b); return `<div class="bcard ${t.built[b.id] ? 'done' : ''}" data-a="v:${b.id}"><img src="${thumb(b.id)}" alt=""><b>${esc(buildingName(f, b))}</b><span class="muted">${costTxt(b)}</span>${canBuild(G, t, b) ? `<button class="main" data-a="b:${b.id}">Buduj</button>` : `<span class="${cls}">${esc(st)}</span>`}</div>`; };
-    const maxBuy = u => Math.min(t.pool[u.base || u.id] || 0, Math.floor(p.gold / unitCost(u)), ...Object.entries(unitRes(u)).map(([k, c]) => Math.floor((p.res[k] || 0) / c)));
-    // suwak z liczbą i przycisk kupna
-    const buyBox = u => { const c = unitCost(u), n = t.pool[u.base || u.id] || 0, m = maxBuy(u); return `<div class="buy"><span class="muted">${c} zł ${resText(unitRes(u))} · dostępnych <b>${n}</b> · +${weeklyGrowth(t, u)}/tydz.</span>
-      ${m ? `<input type="range" min="1" max="${m}" value="${m}" data-c="${c}" aria-label="Ile kupić: ${esc(u.name)}"><button class="main" data-a="buyu:${u.id}">Kup ${m} za ${m * c} zł</button>` : `<span class="bad">${n ? 'Nie stać cię' : 'Wykupione, nowi w poniedziałek'}</span>`}</div>`; };
-    const stats = u => { const s = unitStatsLite(u); return `Atak ${s.att} · Obrona ${s.def} · Obrażenia ${u.min}–${u.max} · Życie ${s.hp} · Szybkość ${s.spd}${u.shots ? ' · strzela' : ''}<br><i>${esc(specText(u))}</i>`; };
-    const recruitRow = u => `<div class="li">${iconHTML(unitSprite(u, false, 2), 64)}<div class="grow"><b>${esc(u.name)}</b><div class="unitinfo">${stats(u)}<br>${esc(u.desc)}</div></div>${buyBox(u)}</div>`;
-    // zamek: wszystkie jednostki miasta obok siebie; po modernizacji siedliska od razu wersja 2.0
-    const unitTile = (base, i) => { const d = B('d' + (i + 1)), has = t.built[d.id], u = t.built['u' + (i + 1)] ? UNITS[UPG[base.id]] : base; return `<div class="ucard ${has ? '' : 'none'}">${iconHTML(unitSprite(u, false, 3), 84)}<b>${esc(u.name)}</b><div class="unitinfo">${stats(u)}</div>
-      ${has ? buyBox(u) : `<span class="bad">Najpierw zbuduj: ${esc(buildingName(f, d))}</span><button data-a="v:hall">Do ratusza</button>`}</div>`; };
-    const RUMORS = ['W Barze Mlecznym mówią, że kopalnie Orlentu da się przejąć bez przetargu.', 'Podobno Komornik krąży po lasach i zajmuje nawet grzyby.', 'Kelnerka szepcze: „Bóbr Budowlaniec przegryzł już trzy mury obronne”.', 'Ktoś przy stoliku twierdzi, że gołębie pracują dla obcego wywiadu.', 'Pierogi dziś ruskie. Polityka też trochę.'];
-    const sub = () => {
-      if (view === 'main') return `<p class="muted"><b>Zamek</b> przy bramie: kupno jednostek. <b>Ratusz</b>: budowanie. Inne budynki i puste place też można stuknąć.</p>`;
-      if (view === 'hall') return `<h3>Ratusz — budowa <span class="muted" style="font-size:16px">(jedna dziennie)</span></h3><div class="bgrid">${BUILDINGS.map(buildCard).join('')}</div>`;
-      if (view === 'castle') { const all = f.units.map((u, i) => t.built['d' + (i + 1)] && maxBuy(t.built['u' + (i + 1)] ? UNITS[UPG[u.id]] : u)).some(Boolean), h = heroInTown(G, t);
-        return `<div class="row"><h3 class="grow">Zamek: werbunek</h3><span class="muted">Trafią do: ${h?.owner === t.owner ? esc(h.name) : 'garnizonu'}</span><button data-a="all" ${all ? '' : 'disabled'}>Kup wszystko</button></div><div class="ugrid">${f.units.map(unitTile).join('')}</div>`; }
-      const b = B(view), [st, cls] = status(b), tier = b.tier;
-      let html = `<div class="row"><img class="bimg" src="${thumb(b.id)}" alt=""><div class="grow"><h3>${esc(buildingName(f, b))}</h3><div class="unitinfo">${esc(buildingDesc(f, b))}</div>
-        ${t.built[b.id] ? '' : `<p><span class="${cls}">${esc(st)}</span> · koszt ${costTxt(b)}</p><button class="main" data-a="b:${b.id}" ${canBuild(G, t, b) ? '' : 'disabled'}>Buduj</button>`}</div></div>`;
-      if (tier && t.built[b.id]) {
-        const base = f.units[tier - 1], ub = B('u' + tier), [ust, ucls] = status(ub);
-        html += recruitRow(base);
-        if (t.built['u' + tier]) {
-          html += recruitRow(UNITS[UPG[base.id]]);
-          const h = heroInTown(G, t), arms = [['Bohater', h && h.owner === t.owner ? h.army : null], ['Garnizon', t.garrison]].filter(([, a]) => a);
-          const ups = arms.flatMap(([who, a]) => a.map((st, i) => st.uid === base.id ? `<button data-a="up:${who === 'Bohater' ? 'h' : 'g'}:${i}" ${p.gold >= upgCost(st.uid) ? '' : 'disabled'}>Ulepsz ${st.count} (${who.toLowerCase()}) — ${upgCost(st.uid)} zł/szt.</button>` : '')).join('');
-          if (ups) html += `<div class="row">${ups}</div>`;
-        } else html += `<div class="li"><img src="${thumb(ub.id)}" width="64" height="56" alt=""><div class="grow"><b>${esc(buildingName(f, ub))}</b><div class="unitinfo">${esc(buildingDesc(f, ub))}</div><span class="${ucls}">${esc(ust)}</span> · ${costTxt(ub)}</div><button class="main" data-a="b:${ub.id}" ${canBuild(G, t, ub) ? '' : 'disabled'}>Modernizuj</button></div>`;
-      }
-      if (b.id === 'smith' && t.built.smith) { const h = heroInTown(G, t); html += h && h.owner === t.owner ? `<h3>Machiny dla: ${esc(h.name)}</h3><div class="list">${Object.entries(MACHINES).map(([k, m]) => `<div class="li"><b>${esc(m.name)}</b><span class="unitinfo grow">${esc(m.desc)}</span>${h.machines?.[k] ? '<span class="good">✔ ma</span>' : `<button data-a="mach:${k}" ${p.gold >= m.cost ? '' : 'disabled'}>Kup (${m.cost} zł)</button>`}</div>`).join('')}</div>` : '<p class="muted">Machiny kupuje bohater stojący w mieście.</p>'; }
-      if (b.id === 'market' && t.built.market) html += `<h3>Handel</h3><div class="list">${RESOURCES.map(r => `<div class="li"><b>${r.icon} ${r.name}</b><span class="muted grow">masz ${p.res[r.id] || 0} · sprzedaż ${MARKET[r.id][0]} zł · kupno ${MARKET[r.id][1]} zł</span>
-        <button data-a="sell:${r.id}:1" ${(p.res[r.id] || 0) >= 1 ? '' : 'disabled'}>Sprzedaj 1</button><button data-a="sell:${r.id}:5" ${(p.res[r.id] || 0) >= 5 ? '' : 'disabled'}>×5</button>
-        <button data-a="buy:${r.id}:1" ${p.gold >= MARKET[r.id][1] ? '' : 'disabled'}>Kup 1</button><button data-a="buy:${r.id}:5" ${p.gold >= 5 * MARKET[r.id][1] ? '' : 'disabled'}>×5</button></div>`).join('')}</div>`;
-      if (b.id === 'tavern' && t.built.tavern) {
-        const h = heroInTown(G, t), mine = G.heroes.filter(x => x.owner === t.owner), busyL = new Set(mine.filter(x => x.fid === f.id).map(x => x.lid || 0));
-        html += `<p class="quote">${esc(RUMORS[(G.day + t.id) % RUMORS.length])}</p>` + rankingHTML() + (h && !gateSpot(t) ? '<span class="muted">Brama zablokowana — wyprowadź bohatera, żeby najmować kolejnych.</span>'
-          : mine.length >= MAXH ? `<span class="muted">Masz już ${MAXH} bohaterów. Więcej się nie zmieści w budżecie partii.</span>`
-          : `<p>Najmij bohatera (${ECON.heroCost} zł, przychodzi z małym oddziałem). Bohaterów: ${mine.length}/${MAXH}.</p><div class="grid lgrid">${leaderCards(f, -1, 'hire', i => p.gold < ECON.heroCost || busyL.has(i))}</div>`);
-      }
-      return html;
-    };
-    slotSel = slotSplit = null; slotDivide = false;
-    const rows = () => { const h = heroInTown(G, t); return [{ label: 'Garnizon', army: t.garrison, min: 0 }, ...(h ? [{ label: h.name, army: h.army, min: 1 }] : [])]; };
-    const draw = () => {
-      at(`miasto/${t.id}` + (view === 'main' ? '' : '/' + (Object.keys(TVIEW).find(k => TVIEW[k] === view) || view)));
-      const full = view === 'hall' || view === 'castle', top = view === shown ? $('#mbox').scrollTop : 0; shown = view; // ratusz i zamek zajmują cały ekran, bez panoramy
-      modal(`<div class="townhead"><h2 style="color:${f.color};margin:0">${f.symbol} ${esc(t.name)}</h2><span>💰 <b>${p.gold}</b> zł · +${income(G, p)}/dzień${t.builtToday ? ' · dziś już budowano' : ''}</span><span class="sep"></span>${view === 'main' ? '' : '<button data-a="v:main">◀ Miasto</button>'}${view === 'castle' ? '' : '<button data-a="v:castle">Zamek</button>'}${view === 'hall' ? '' : '<button data-a="v:hall">Ratusz</button>'}<button class="main" data-a="close">Wyjdź</button></div>
-        <div class="tview"><canvas id="tv" ${full ? 'hidden' : ''}></canvas><div id="tvbar">${esc(note || 'Witamy w ' + t.name + '!')}</div></div>
-        <div class="tsub">${sub()}</div>
-        ${slotsHTML(rows())}`, onAct);
-      $('#mbox').scrollTop = top; // po zakupie lista zostaje w miejscu
-      $('#mbox').querySelectorAll('.buy input').forEach(q => { q.oninput = () => { q.nextElementSibling.textContent = `Kup ${q.value} za ${q.value * q.dataset.c} zł`; }; });
-      bindSlots(rows(), () => { renderPanel(); draw(); });
-      if (full) return;
-      const tv = townView(f, t, color), cv = $('#tv');
-      cv.width = tv.canvas.width; cv.height = tv.canvas.height; const cx = cv.getContext('2d'); cx.imageSmoothingEnabled = false; cx.scale(cv.width / tv.W, cv.height / tv.H);
-      const selR = view !== 'main' && tv.regions.find(r => r.id === view);
-      townLife(cv, cx, tv, selR, f);
-      const hitAt = e => { const rc = cv.getBoundingClientRect(), x = (e.clientX - rc.left) * tv.W / rc.width, y = (e.clientY - rc.top) * tv.H / rc.height; return tv.regions.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h); };
-      cv.onclick = e => { const r = hitAt(e); if (!r) return; view = r.id; note = title(r.id) + (r.built === false ? ' — plac budowy' : ''); draw(); };
-      cv.onmousemove = e => { const r = hitAt(e); $('#tvbar').textContent = r ? title(r.id) + (r.built === false ? ' (do zbudowania)' : '') : note || t.name; cv.style.cursor = r ? 'pointer' : 'default'; };
-    };
-    const onAct = (a, el) => {
-      const [k, id] = a.split(':');
-      const hire = (u, n) => { const got = recruit(G, t, u.id, n); if (got) { note = `Kupiono: ${got} × ${u.name}.`; say(note); } else note = 'Brak miejsca: bohater i garnizon mają już po 7 oddziałów.'; };
-      if (k === 'buyu') hire(UNITS[id], +el.previousElementSibling.value);
-      if (k === 'all') for (const [i, u] of [...f.units.entries()].reverse()) { const q = t.built['u' + (i + 1)] ? UNITS[UPG[u.id]] : u; if (t.built['d' + (i + 1)] && maxBuy(q)) hire(q, 9999); } // najpierw najsilniejsi
-      if (k === 'v') { view = id; note = id === 'main' ? '' : title(id); }
-      if (k === 'b' && build(G, t, B(id))) { sfx('build'); note = buildingName(f, B(id)) + ': ' + pick(['budowa zakończona przed terminem. Podejrzane.', 'przecięto wstęgę nożyczkami z dotacji.', 'gotowe! Wykonawca już wysłał fakturę korygującą.']); say(note); if (view === 'hall') view = 'main'; } // nowy budynek od razu widać w panoramie
-      if (k === 'mach') { const h = heroInTown(G, t), m = MACHINES[id]; if (h && m && p.gold >= m.cost && !h.machines?.[id]) { p.gold -= m.cost; (h.machines ||= {})[id] = true; sfx('build'); } }
-      if (k === 'sell' || k === 'buy') { const n = +a.split(':')[2], [sp, bp] = MARKET[id]; if (k === 'sell' && p.res[id] >= n) { p.res[id] -= n; p.gold += n * sp; } if (k === 'buy' && p.gold >= n * bp) { p.gold -= n * bp; p.res[id] += n; } }
-      if (k === 'up') { const h = heroInTown(G, t), arm = id === 'h' ? h?.army : t.garrison; if (arm) upgradeStack(G, t, arm, +a.split(':')[2]); }
-      const spot = heroInTown(G, t) ? gateSpot(t) : [t.x, t.y]; // miasto zajęte: nowy bohater staje przed bramą
-      if (k === 'hire' && spot && G.players[0].gold >= ECON.heroCost && G.heroes.filter(x => x.owner === 0).length < MAXH) { G.players[0].gold -= ECON.heroCost; sel = spawnHero(G, G.players[0], { ...t, x: spot[0], y: spot[1] }, [{ uid: f.units[0].id, count: 10 }], +id, f.id); reveal(G); say(`${sel.name} wraca do gry. „Nie ma ludzi niezastąpionych, są tylko nieprzepłaceni.”`); }
-      if (k === 'close') { town = inTown = null; tune(); closeModal(); at('mapa'); renderHud(); renderPanel(); dirty = true; resolve(); return; }
-      renderHud(); renderPanel(); draw();
-    };
-    draw();
-  });
-}
-// ożywiony widok miasta: płynące chmury, ptaki, przechodnie na głównej ulicy; pętla gaśnie po zamknięciu okna
-function townLife(cv, cx, tv, selR, f) {
-  cv._life = { tv, selR }; if (cv._loop) return; cv._loop = true;
-  const rnd = mulberry(7), cols = [PAL.red, PAL.blue, PAL.green2, PAL.amber, PAL.purple, PAL.lgray, PAL.orange], walkers = [...Array(7)].map((_, i) => ({ t: rnd(), v: (0.02 + rnd() * 0.03) * (i % 2 ? 1 : -1), c: cols[i % cols.length], off: (rnd() - 0.5) * 18 }));
-  const bez = (P, t) => { const u = 1 - t; return [0, 1].map(j => u * u * u * P[0][j] + 3 * u * u * t * P[1][j] + 3 * u * t * t * P[2][j] + t * t * t * P[3][j]); };
-  let last = performance.now();
-  const tick = now => {
-    if (!cv.isConnected) { cv._loop = false; return; }
-    const { tv, selR } = cv._life, dt = Math.min(0.1, (now - last) / 1000); last = now;
-    cx.drawImage(tv.canvas, 0, 0, tv.W, tv.H);
-    cx.globalAlpha = 0.55; cx.fillStyle = tv.sky || '#ffffff'; // chmury w kolorze nieba frakcji dryfują nad panoramą
-    for (let i = 0; i < 4; i++) { const X = ((now / 1000 * (4 + i * 2) + i * 157) % (tv.W + 120)) - 60, Y = 14 + i * 17; for (let k = 0; k < 4; k++) { cx.beginPath(); cx.ellipse(X + k * 8, Y + (k % 2) * 2, 8 + (k % 3) * 2, 4, 0, 0, 7); cx.fill(); } }
-    cx.globalAlpha = 1; cx.fillStyle = PAL.black; // ptaki
-    for (let i = 0; i < 3; i++) { const X = ((now / 1000 * (18 + i * 5) + i * 211) % (tv.W + 40)) - 20, Y = 30 + i * 12 + Math.sin(now / 700 + i) * 4, w = Math.sin(now / 120 + i) > 0 ? 1 : 0; cx.fillRect(X - 2, Y - w, 2, 1); cx.fillRect(X, Y, 1, 1); cx.fillRect(X + 1, Y - w, 2, 1); }
-    for (const p of walkers) { // przechodnie: głowa, tułów, nogi na zmianę
-      p.t += p.v * dt; if (p.t > 1 || p.t < 0) { p.v = -p.v; p.t = Math.max(0, Math.min(1, p.t)); }
-      const [X0, Y0] = bez(tv.street, p.t), s = Math.round((0.6 + p.t * 0.6) * 2) / 2, X = Math.round(X0 + p.off * s), Y = Math.round(Y0), st = Math.floor(now / 160 + p.off) % 2;
-      cx.fillStyle = '#18142555'; cx.fillRect(X - 2 * s, Y, 5 * s, 1);
-      cx.fillStyle = PAL.navy; cx.fillRect(X - s + (st ? 0 : s), Y - 3 * s, s, 3 * s); cx.fillRect(X + (st ? s : 0), Y - 3 * s, s, 3 * s);
-      cx.fillStyle = p.c; cx.fillRect(X - s, Y - 7 * s, 3 * s, 4 * s); cx.fillStyle = PAL.skin; cx.fillRect(X - 0.5 * s, Y - 9.5 * s, 2 * s, 2.5 * s);
-    }
-    if (selR) { cx.strokeStyle = PAL.yellow; cx.lineWidth = 1; cx.strokeRect(selR.x + 0.5, selR.y + 0.5, selR.w - 1, selR.h - 1); }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
-function gateSpot(t) { for (const [dx, dy] of [[0, 1], [1, 1], [-1, 1], [1, 0], [-1, 0], [0, 2]]) { const x = t.x + dx, y = t.y + dy; if (passable(G, x, y) && !thingAt(G, x, y)) return [x, y]; } return null; }
-function unitStatsLite(u) { const m = FMAP[u.fid].mods; return { hp: Math.round(u.hp * (m.hp || 1)), att: u.att + (m.att || 0), def: u.def + (m.def || 0), spd: u.spd + (m.spd || 0) }; }
-
 // ---------- bitwa ----------
 // podsumowanie bitwy jak w Heroes: wynik, straty obu stron, doświadczenie
 function battleResult(b, hs) {
@@ -1291,7 +1050,6 @@ function tween(ms, fn) {
     step();
   });
 }
-const stackById = id => BT.b.stacks.find(s => s.id === id);
 // poza oddziału na czas animacji: face (odbicie), rot (przechył wokół stóp), sy (ugięcie), alpha
 const pose = id => (BT.pose[id] ||= {});
 const faceTo = (id, tx) => { const p = BT.pos[id], P = pose(id); if (Math.abs(tx - p.x) > 0.05) P.face = tx < p.x; return (P.face ?? stById(id).side === 1) ? -1 : 1; }; // -1: patrzy w lewo
@@ -1516,7 +1274,7 @@ function show(path, prev) {
   else if (a === 'edytor') editorMenu(); else if (a === 'balans') balanceScreen(); else menu();
 }
 const router = createRouter(window, show);
-function at(path) { router.at(path); }
+export function at(path) { router.at(path); }
 // odświeżenie albo zamknięcie karty: zapis tylko wtedy, gdy nic się nie dzieje (w bitwie zostaje poprzedni)
 addEventListener('pagehide', () => { if (G && !ED && inGame(router.path) && screen === 'map' && (!busy || town)) saveGame(SES); });
 layout(); requestAnimationFrame(frame); router.start();
