@@ -18,7 +18,7 @@
         <button id="bHero" title="Następny bohater (H)">Bohater</button>
         <button id="bTown" title="Otwórz miasto (T)">Miasto</button>
         <button id="bKing" title="Przegląd królestwa (K)">Królestwo</button>
-        <button id="bSave" title="Zapisz grę (S)">💾</button>
+        <button id="bSave" title="Zapisy (S: szybki zapis)" aria-label="Zapisy">💾</button>
         <button id="bSnd" title="Dźwięk">🔊</button>
         <button id="bMus" title="Muzyka">🎵</button>
         <button id="bNam" title="Nazwy obiektów na mapie (N)">🏷️</button>
@@ -27,7 +27,7 @@
       </div>
     </header>
     <div id="mid">
-      <main id="view"><canvas id="px"></canvas><canvas id="fx"></canvas><canvas id="mini" width="36" height="28" title="Minimapa"></canvas><div id="bq" aria-label="Kolejka ruchów"></div></main>
+      <main id="view"><canvas id="px"></canvas><canvas id="fx"></canvas><canvas id="mini" width="36" height="28" title="Minimapa"></canvas><div id="tip" hidden></div><div id="bq" aria-label="Kolejka ruchów"></div></main>
       <aside id="side" aria-label="Bohaterowie i miasta" style="display:none"></aside>
     </div>
     <footer>

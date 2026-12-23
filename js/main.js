@@ -1,16 +1,18 @@
 // UI: mapa, bitwa, miasto, menu. Grafika na niskiej rozdzielczości + warstwa tekstu w pełnej rozdzielczości.
-import { SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, goalDesc, CAMPAIGN, GRAAL, DIFF, artById, UPG, abilityText, SPELLN, artText, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText } from './data.js';
+import { SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, DILEMMAS, goalDesc, CAMPAIGN, GRAAL, DIFF, artById, UPG, abilityText, SPELLN, artText, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText } from './data.js';
 import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js';
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, objSprite, obstacleSprite, shadowSprite, renderTerrain, groundMap, landDeco, rimmed, renderField, hitSprite, corpseSprite, projectileSprite, townScene } from './gfx.js';
-import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, heroInTown, MAXH, armyValue, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setSize, missingRes, resIncome, giveArt, dismissHero, heroBaseMp } from './map.js';
+import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, heroInTown, MAXH, armyValue, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setMe, choose, canChoose, setSize, missingRes, resIncome, giveArt, dismissHero, heroBaseMp } from './map.js';
 import { testBalansu } from './balance.js';
 import { createRouter } from './router.js';
 import { ED, MAPKEY, LAND, editorMenu, edPanel, edTap, closeEditor } from './editor.js';
 import { town, inTown, townScreen } from './town.js';
+import { startTutorial, showTip } from './tutorial.js';
+import { checkSave } from './save.js';
 
-const $ = s => document.querySelector(s);
+export const $ = s => document.querySelector(s);
 const px = $('#px'), fx = $('#fx'), pc = px.getContext('2d'), fc = fx.getContext('2d');
 let speed = 1; // tempo animacji: ×1, ×2, ×4
 try { speed = [1, 2, 4].find(v => v === +localStorage.getItem('herosi-tempo')) || 1; } catch {}
@@ -23,9 +25,11 @@ const vis = (x, y) => ({ x: x + (y & 1) * 0.5, y: (y * HEX.ry + 2) / T });
 const svis = (st, x = st.x, y = st.y) => { const v = vis(x, y); if (st?.u.sp.big) v.x += st.side ? 0.5 : -0.5; return v; };
 const stById = id => BT.b.stacks.find(q => q.id === id);
 const bTop = () => screen === 'battle' ? TOP : 0, bSide = () => screen === 'battle' ? SIDE : 0;
+let zoom = 1; // powiększenie mapy: szczypanie, kółko myszy
+try { zoom = Math.max(0.6, Math.min(2, +localStorage.getItem('herosi-zoom') || 1)); } catch {}
 export let screen = 'menu', G = null, sel = null, plan = null, cam = { x: 0, y: 0 }, busy = false, dirty = true;
 let V = { lw: 200, lh: 150, scale: 2, css: 2, dpr: 1, ox: 0, oy: 0 }; // scale: piksele urządzenia na piksel grafiki
-let BT = null; // stan bitwy w UI
+export let BT = null; // stan bitwy w UI
 const floats = []; // latające liczby {x,y,text,color,t0}
 
 // ---------- układ i pętla ----------
@@ -39,7 +43,7 @@ function layout() {
     const s = Math.min(r.width * dpr / V.lw, r.height * dpr / V.lh), f = Math.floor(s * RES) / RES;
     V.scale = f >= 1 && f / s > 0.85 ? f : s; // skala całkowita względem płótna, chyba że marnuje dużo miejsca
   } else {
-    V.scale = Math.max(1, Math.round((r.width < 640 ? 36 : Math.max(48, Math.min(72, r.width / 22))) * dpr / T * 6) / 6); // pole mapy: 48–72 px zależnie od ekranu
+    V.scale = Math.max(1, Math.round((r.width < 640 ? 36 : Math.max(48, Math.min(72, r.width / 22))) * zoom * dpr / T * 6) / 6); // pole mapy: 48–72 px zależnie od ekranu
     V.lw = Math.ceil(r.width * dpr / V.scale); V.lh = Math.ceil(r.height * dpr / V.scale);
   }
   RES = screen === 'battle' ? (V.scale >= 3.4 ? 4 : 2) : (V.scale >= 2.6 ? 3 : 2); // bitwa: 2/4 (jednostki 1,5× → sprite 3/6), mapa: 2/3
@@ -94,7 +98,7 @@ export function modal(html, onclick) {
   $('#mbox').onclick = e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) onclick?.(b.dataset.a, b); };
   $('#mbox').scrollTop = 0;
 }
-export const closeModal = () => { $('#modal').hidden = true; $('#mbox').onclick = null; };
+export const closeModal = () => { $('#modal').hidden = true; $('#modal').classList.remove('cover'); $('#mbox').onclick = null; };
 function icon(sprite, size = 36) {
   const c = document.createElement('canvas'); c.width = sprite.width; c.height = sprite.height; c.className = 'ico';
   c.getContext('2d').drawImage(sprite, 0, 0); c.style.width = c.style.height = size + 'px';
@@ -112,6 +116,7 @@ export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': 
 
 // ---------- menu i odprawa ----------
 export let chosen = 'kod', chosenLid = 0, opp = 2, diff = 'normalny', msize = 'srednia', goal = 'podboj';
+let hot = 1, rivals = []; // hot: ilu graczy przy tym komputerze; rivals: wybory graczy od drugiego
 export const setGame = g => { G = g; }, setSel = h => { sel = h; }, redraw = () => { dirty = true; }, refreshMini = () => { miniBase = null; dirty = true; };
 const leaveMap = () => { screen = 'menu'; G = null; closeEditor(); renderHud(); };
 export function menu() {
@@ -123,22 +128,40 @@ export function menu() {
     <p class="muted">Satyryczna strategia w duchu klasycznych Herosów. Wybierz frakcję, zbuduj stolicę, zbierz armię i przejmij kraj — jeden kiosk na raz.</p>
     <h3>Wybierz frakcję</h3><div class="grid">${cards}</div>
     <div class="row"><span>Poziom:</span>${Object.entries(DIFF).map(([k, d]) => `<button data-a="d:${k}" class="${k === diff ? 'main' : ''}">${d.name}</button>`).join('')}</div>
-    <div class="row"><span>Mapa:</span>${Object.entries(SIZES).map(([k, d]) => `<button data-a="m:${k}" class="${k === msize ? 'main' : ''}">${d.name}</button>`).join('')}<span>Cel:</span>${Object.entries(GOALS).map(([k, d]) => `<button data-a="g:${k}" title="${esc(d.desc)}" class="${k === goal ? 'main' : ''}">${d.name}</button>`).join('')}</div>
-    <div class="row"><span>Przeciwnicy:</span>${[1, 2, 3].map(n => `<button data-a="o:${n}" class="${n === opp ? 'main' : ''}">${n}</button>`).join('')}
-      <span class="sep"></span>${saveInfo(SES) && !savedOver(SES) ? `<button class="main" data-a="ses" title="${esc(saveInfo(SES))}">↩ Wróć do gry</button>` : ''}${saveInfo(SAVE) ? `<button data-a="load" title="${esc(saveInfo(SAVE))}">Wczytaj</button>` : ''}${saveInfo(AUTO) ? `<button data-a="auto" title="${esc(saveInfo(AUTO))}">Autozapis</button>` : ''}<button data-a="bal">Test balansu</button><button data-a="camp">📜 Kampania</button><button data-a="ed">🗺 Edytor</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
+    <div class="row"><span>Mapa:</span>${Object.entries(SIZES).map(([k, d]) => `<button data-a="m:${k}" class="${k === msize ? 'main' : ''}">${d.name}</button>`).join('')}<span>Cel:</span>${Object.entries(GOALS).filter(([, d]) => !d.camp).map(([k, d]) => `<button data-a="g:${k}" title="${esc(d.desc)}" class="${k === goal ? 'main' : ''}">${d.name}</button>`).join('')}</div>
+    <div class="row"><span>Gracze przy tym komputerze:</span>${[1, 2, 3, 4].map(n => `<button data-a="p:${n}" class="${n === hot ? 'main' : ''}">${n}</button>`).join('')}
+      <span>Komputerowi rywale:</span>${[0, 1, 2, 3].filter(n => hot + n > 1 && hot + n < 5).map(n => `<button data-a="o:${n}" class="${n === opp ? 'main' : ''}">${n}</button>`).join('')}</div>
+    <div class="row">
+      <span class="sep"></span>${saveInfo(SES) && !savedOver(SES) ? `<button class="main" data-a="ses" title="${esc(saveInfo(SES))}">↩ Wróć do gry</button>` : ''}<button data-a="load">📂 Wczytaj</button><button data-a="bal">Test balansu</button><button data-a="camp">📜 Kampania</button><button data-a="ed">🗺 Edytor</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
   a => {
     if (a.startsWith('f:')) { chosen = a.slice(2); chosenLid = 0; menu(); }
     else if (a.startsWith('o:')) { opp = +a.slice(2); menu(); }
     else if (a.startsWith('d:')) { diff = a.slice(2); menu(); }
     else if (a.startsWith('m:')) { msize = a.slice(2); menu(); }
     else if (a.startsWith('g:')) { goal = a.slice(2); menu(); }
-    else if (a === 'go') briefing();
+    else if (a === 'go') { if (hot > 1) playersScreen(); else briefing(); }
     else if (a === 'bal') balanceScreen();
     else if (a === 'camp') campaignScreen();
     else if (a === 'ed') editorMenu();
-    else if (a === 'load') loadGame(SAVE);
-    else if (a === 'auto') loadGame(AUTO);
+    else if (a.startsWith('p:')) { hot = +a.slice(2); opp = Math.max(hot > 1 ? 0 : 1, Math.min(opp, 4 - hot)); menu(); }
+    else if (a === 'load') savesScreen();
     else if (a === 'ses') loadGame(SES);
+  });
+}
+// gra na zmianę: każdy gracz wybiera frakcję (bez powtórek) i przywódcę
+function playersScreen() {
+  at('gracze');
+  const list = () => [{ fid: chosen, lid: chosenLid }, ...rivals]; rivals.length = Math.min(rivals.length, hot - 1);
+  while (rivals.length < hot - 1) rivals.push({ fid: FACTIONS.find(f => !list().some(q => q.fid === f.id)).id, lid: 0 });
+  const sel = (i, k, opts, cur) => `<select data-p="${i}" data-k="${k}" aria-label="Gracz ${i + 1}: ${k === 'fid' ? 'frakcja' : 'przywódca'}">${opts.map(([v, n]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  modal(`<h2>Gra na zmianę</h2><p class="muted">Każdy gra swój dzień, potem oddaje komputer następnej osobie. Mapa jest zasłonięta do chwili, gdy kolejny gracz potwierdzi, że siedzi przed ekranem. Bitwy między graczami rozgrywacie razem, na zmianę.</p>
+    <div class="list">${list().map((q, i) => { const f = FMAP[q.fid]; return `<div class="li">${iconHTML(heroPortrait(f, q.lid), 56)}<b style="color:${f.color}">Gracz ${i + 1}</b><span class="grow row" style="margin:0">${sel(i, 'fid', FACTIONS.map(f => [f.id, f.name]), q.fid)}${sel(i, 'lid', f.leaders.map((L, j) => [j, L.name]), q.lid)}</span></div>`; }).join('')}</div>
+    <p><span class="tag">Cel: ${esc(GOALS[goal].name)}</span> ${esc(GOALS[goal].desc)} Wygrywa pierwszy, komu się uda.</p>
+    <div class="row"><button data-a="back">◀ Wróć</button><span class="sep"></span><button class="main" data-a="start">Do boju!</button></div>`, a => { if (a === 'back') menu(); if (a === 'start') start(); });
+  $('#mbox').querySelectorAll('select').forEach(el => el.onchange = () => {
+    const i = +el.dataset.p, all = list(), v = el.value, was = all[i].fid;
+    if (el.dataset.k === 'lid') all[i].lid = +v; else { const other = all.find((q, j) => j !== i && q.fid === v); if (other) Object.assign(other, { fid: was, lid: 0 }); Object.assign(all[i], { fid: v, lid: 0 }); } // zajęta frakcja: zamiana
+    chosen = all[0].fid; chosenLid = all[0].lid; playersScreen();
   });
 }
 const unitSpriteFor = f => heroPortrait(f);
@@ -186,7 +209,7 @@ const campDone = () => { try { return +localStorage.getItem(CAMP) || 0; } catch 
 function campaignScreen() {
   at('kampania');
   const done = campDone();
-  modal(`<h2>📜 Kampania</h2><p class="muted">Cztery misje po kolei: każda na stałej mapie, z własnym celem. Ukończona misja odblokowuje następną.</p>
+  modal(`<h2>📜 Kampania</h2><p class="muted">Siedem misji po kolei, każda inną frakcją, na stałej mapie i z własnym celem. Ukończona misja odblokowuje następną.</p>
     <div class="list">${CAMPAIGN.map((m, i) => { const f = FMAP[m.fid]; return `<button class="li" data-a="m:${i}" style="text-align:left" ${i > done ? 'disabled' : ''}>${iconHTML(heroPortrait(f), 44)}<div class="grow"><b>${i + 1}. ${esc(m.name)}</b> ${i < done ? '✅' : i > done ? '🔒' : '▶'} <span class="unitinfo">${esc(f.name)} · mapa ${esc(SIZES[m.size].name.toLowerCase())} · ${esc(DIFF[m.difficulty].name.toLowerCase())} · ${esc(goalDesc(m.goal, m))}</span></div></button>`; }).join('')}</div>
     <div class="row"><button data-a="back">◀ Wróć</button></div>`, a => { if (a === 'back') menu(); else if (a.startsWith('m:')) { chosenLid = 0; missionBriefing(+a.slice(2)); } });
 }
@@ -201,43 +224,67 @@ function missionBriefing(i) {
     ${vetFor(i) ? `<p><span class="tag">Weteran</span> ${esc(vetText(vetFor(i)))}. Doświadczenie, umiejętności, czary i artefakty przejdą na wybranego przywódcę (armia zostaje w poprzedniej misji).</p>` : ''}
     <h3>Wybierz przywódcę</h3><div class="grid lgrid">${leaderCards(f, chosenLid, 'l')}</div>
     <div class="row"><button data-a="back">◀ Misje</button><span class="sep"></span><button class="main" data-a="start">Do boju!</button></div>`,
-  a => { if (a === 'back') campaignScreen(); if (a === 'start') { chosen = m.fid; start({ humanFid: m.fid, opponents: m.opponents, difficulty: m.difficulty, size: m.size, goal: m.goal, goalGold: m.gold, days: m.days, seed: m.seed }, i); } if (a.startsWith('l:')) { chosenLid = +a.slice(2); missionBriefing(i); } });
+  a => { if (a === 'back') campaignScreen(); if (a === 'start') { chosen = m.fid; start({ humanFid: m.fid, opponents: m.opponents, difficulty: m.difficulty, size: m.size, goal: m.goal, goalGold: m.gold, goalTowns: m.towns, days: m.days, seed: m.seed, tune: m.tune }, i); } if (a.startsWith('l:')) { chosenLid = +a.slice(2); missionBriefing(i); } });
 }
 
 // ---------- gra na mapie ----------
-function start(opts = { humanFid: chosen, opponents: opp, difficulty: diff, size: msize, goal }, mission) {
+function start(opts = { humanFid: chosen, rivals, opponents: opp, difficulty: diff, size: msize, goal }, mission) {
   closeModal();
+  if (hot === 1) rivals = [];
   G = newGame({ ...opts, humanLid: chosenLid });
-  G.humanFid = chosen; G.humanLid = chosenLid; G.mission = mission;
-  const v = mission !== undefined && vetFor(mission), h0 = G.heroes.find(h => h.owner === 0);
+  G.humanFid = chosen; G.humanLid = chosenLid; G.mission = mission; if (mission === 0) startTutorial(G);
+  const v = mission !== undefined && vetFor(mission), h0 = G.heroes.find(h => h.owner === G.me);
   if (v && h0) { for (const k of VKEYS) if (v[k] !== undefined) h0[k] = structuredClone(v[k]); h0.mpMax = heroBaseMp(h0.fid) + (v.mpBonus || 0); h0.mp = mpFull(G, h0); h0.mana = h0.maxMana; }
   enterGame(); at('mapa'); saveGame(SES);
   if (v && h0) say(`${h0.name} przejmuje doświadczenie weterana: poziom ${h0.level}.`);
-  say(`Dzień 1. ${FMAP[chosen].leaders[chosenLid].name}: ${FMAP[chosen].leaders[chosenLid].quote}${mission !== undefined ? ` Misja: ${goalDesc(G.goal, { gold: G.goalGold, days: G.days })}` : ''}`);
+  say(`Dzień 1. ${FMAP[chosen].leaders[chosenLid].name}: ${FMAP[chosen].leaders[chosenLid].quote}${mission !== undefined ? ` Misja: ${goalDesc(G.goal, { gold: G.goalGold, towns: G.goalTowns, days: G.days })}` : ''}`);
 }
 // zapis gry w przeglądarce (localStorage): stan bez płócien i funkcji
-const SAVE = 'herosi-zapis', AUTO = 'herosi-autozapis';
-export const SES = 'herosi-sesja', store = key => key === SES ? sessionStorage : localStorage; // sesja: gra z tej karty, wraca po odświeżeniu strony i nie rusza zapisów
+const SAVE = 'herosi-zapis', SLOTS = [SAVE, SAVE + '-2', SAVE + '-3'], AUTO = 'herosi-autozapis';
+export const SES = 'herosi-sesja'; const store = key => key === SES ? sessionStorage : localStorage; // sesja: gra z tej karty, wraca po odświeżeniu strony i nie rusza zapisów
 const savedOver = key => { try { return !!JSON.parse(store(key).getItem(key)).over; } catch { return false; } };
-export function saveGame(key = SAVE) {
-  try {
-    const S = { ...G, hooks: undefined, terrain: undefined, r: undefined, pendingWeek: undefined, tiles: [...G.tiles], fog: G.fog ? [...G.fog] : null, blockedTiles: [...G.blockedTiles], log: G.log.slice(-30), savedAt: new Date().toLocaleString('pl-PL') };
-    store(key).setItem(key, JSON.stringify(S)); return true;
-  } catch { return false; }
-}
+let slot = SAVE; // miejsce, do którego trafia szybki zapis (S)
+const packGame = () => JSON.stringify({ ...G, hooks: undefined, terrain: undefined, r: undefined, pendingWeek: undefined, tiles: [...G.tiles], fog: G.fog ? [...G.fog] : null, fogs: G.fogs && Object.fromEntries(Object.entries(G.fogs).map(([k, f]) => [k, [...f]])), blockedTiles: [...G.blockedTiles], log: G.log.slice(-30), savedAt: new Date().toLocaleString('pl-PL') });
+export function saveGame(key = slot) { try { store(key).setItem(key, packGame()); return true; } catch { return false; } }
 export function loadGame(key) {
   let S; try { S = JSON.parse(store(key).getItem(key)); } catch { S = null; }
   if (!S) { say('Brak zapisu.'); return false; }
+  openGame(S, key === MAPKEY, key === SES); return true;
+}
+function openGame(S, map, ses) {
   closeModal();
   setSize(S.mw || 36, S.mh || 28);
-  G = { ...S, tiles: Uint8Array.from(S.tiles), fog: S.fog ? Uint8Array.from(S.fog) : null, blockedTiles: new Set(S.blockedTiles), r: mulberry((S.seed + S.day * 7919) >>> 0) };
+  G = { ...S, me: S.me || 0, humans: S.humans || 1, tiles: Uint8Array.from(S.tiles), fog: S.fog ? Uint8Array.from(S.fog) : null, fogs: S.fogs && Object.fromEntries(Object.entries(S.fogs).map(([k, f]) => [k, Uint8Array.from(f)])), blockedTiles: new Set(S.blockedTiles), r: mulberry((S.seed + S.day * 7919) >>> 0) };
   chosen = G.humanFid || G.players[0].fid; chosenLid = G.humanLid || 0;
   enterGame(); showGoal(); renderPanel(); say(`Wczytano grę: dzień ${G.day}.`);
-  if (key !== MAPKEY) { at('mapa'); if (key !== SES) saveGame(SES); afterAction(); } // zaległy awans albo koniec gry
-  return true;
+  if (map) return;
+  at('mapa'); if (!ses) saveGame(SES);
+  if (G.humans > 1 && !G.over) passScreen(); else afterAction(); // zaległy awans albo koniec gry
 }
-export const saveInfo = key => { try { const S = JSON.parse(store(key).getItem(key)); return S ? `${FMAP[S.players[0].fid].short}, dzień ${S.day} (${S.savedAt || ''})` : null; } catch { return null; } };
-$('#bSave').onclick = () => { if (G && !busy) say(saveGame() ? 'Gra zapisana. Kopia zapasowa w szufladzie biurka.' : 'Nie udało się zapisać (pamięć przeglądarki?).'); };
+export const saveInfo = key => { try { const S = JSON.parse(store(key).getItem(key)); return S ? `${S.humans > 1 ? S.humans + ' graczy' : FMAP[S.players[0].fid].short}, dzień ${S.day}${S.mission >= 0 && CAMPAIGN[S.mission] ? ', misja ' + (S.mission + 1) : ''} (${S.savedAt || ''})` : null; } catch { return null; } };
+// ekran zapisów: z menu tylko wczytuje, w grze (jako okno) także zapisuje
+function savesScreen(note = '') {
+  const inG = !!G; if (!inG) at('zapisy');
+  const row = (key, name, auto) => { const i = saveInfo(key); return `<div class="li"><div class="grow"><b>${name}</b><div class="unitinfo">${i ? esc(i) : 'puste'}</div></div>${inG && !auto ? `<button data-a="s:${key}">${i ? 'Nadpisz' : 'Zapisz'}</button>` : ''}<button data-a="l:${key}" ${i ? '' : 'disabled'}>Wczytaj</button></div>`; };
+  modal(`<h2>💾 Zapisy</h2>${note ? `<p class="good">${esc(note)}</p>` : ''}<div class="list">${row(AUTO, 'Autozapis z początku dnia', true)}${SLOTS.map((k, i) => row(k, 'Miejsce ' + (i + 1))).join('')}</div>
+    <p class="muted">Zapisy leżą w tej przeglądarce. Plik przeniesie grę na inny komputer albo telefon.</p>
+    <div class="row">${inG ? '<button data-a="file">⬇ Zapisz do pliku</button>' : ''}<button data-a="pick">⬆ Wczytaj z pliku</button><input id="savef" type="file" accept=".json,application/json" hidden><span class="sep"></span>${inG ? '<button data-a="menu">Wyjdź do menu</button>' : ''}<button class="main" data-a="x">${inG ? 'Wróć do gry' : '◀ Menu'}</button></div>`, a => {
+    const key = a.slice(2);
+    if (a === 'x') { if (inG) closeModal(); else menu(); }
+    if (a === 'menu') { saveGame(SES); menu(); }
+    if (a.startsWith('s:')) { slot = key; savesScreen(saveGame(key) ? 'Gra zapisana. Kopia zapasowa w szufladzie biurka.' : 'Nie udało się zapisać (pamięć przeglądarki?).'); }
+    if (a.startsWith('l:')) { if (SLOTS.includes(key)) slot = key; loadGame(key); }
+    if (a === 'file') { const u = URL.createObjectURL(new Blob([packGame()], { type: 'application/json' })), q = document.createElement('a'); q.href = u; q.download = `herosi-dzien-${G.day}.json`; q.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
+    if (a === 'pick') $('#savef').click();
+  });
+  $('#savef').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    let S = null; try { S = checkSave(JSON.parse(await f.text())); } catch { /* to nie JSON */ }
+    if (S) openGame(S); else savesScreen('Ten plik nie jest zapisem tej gry albo jest uszkodzony.');
+  };
+}
+$('#bSave').onclick = () => { if (G && !busy && !G.over) savesScreen(); };
+const quickSave = () => say(saveGame() ? `Gra zapisana (miejsce ${SLOTS.indexOf(slot) + 1}). Kopia zapasowa w szufladzie biurka.` : 'Nie udało się zapisać (pamięć przeglądarki?).');
 // teren mapy z wtopionymi drzewami i górami; po utracie płótna przez przeglądarkę piecze się ponownie
 export function bakeTerrain() {
   G.terrain = renderTerrain(G.tiles, MW, MH, G.seed, Math.max(1, Math.min(RES, Math.floor(Math.sqrt(16.7e6 / (MW * MH * T * T)))))); // limit płótna w Safari: 16,7 mln pikseli
@@ -266,11 +313,11 @@ export function bakeTerrain() {
 }
 export function enterGame() {
   mini.width = MW; mini.height = MH; miniBase = null;
-  G.hooks = { battle: battleHook, msg: say, townVisit: t => townScreen(t), agency: (o, h) => agencyScreen(o, h), week: ev => { G.pendingWeek = ev; }, meet: (a, b) => meetScreen(a, b), info: (title, text) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">OK</button></div>`, () => { closeModal(); r(); })), puzzle: () => { G.pendingPuzzle = true; }, choose: (title, text, opts) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span>${opts.map((o, i) => `<button class="${i ? '' : 'main'}" data-a="${i}">${esc(o)}</button>`).join('')}</div>`, a => { closeModal(); r(+a); })), join: (o, h, cost) => joinOffer(o, h, cost) };
+  G.hooks = { before: () => saveGame(SES), battle: battleHook, msg: say, townVisit: t => townScreen(t), agency: (o, h) => agencyScreen(o, h), week: ev => { G.pendingWeek = ev; }, meet: (a, b) => meetScreen(a, b), info: (title, text) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">OK</button></div>`, () => { closeModal(); r(); })), puzzle: () => { G.pendingPuzzle = true; }, choose: (title, text, opts) => new Promise(r => modal(`<h2>${esc(title)}</h2><p class="quote">${esc(text)}</p><div class="row"><span class="sep"></span>${opts.map((o, i) => `<button class="${i ? '' : 'main'}" data-a="${i}">${esc(o)}</button>`).join('')}</div>`, a => { closeModal(); r(+a); })), join: (o, h, cost) => joinOffer(o, h, cost) };
   screen = 'map'; layout(); // najpierw skala ekranu — od niej zależy rozdzielczość terenu
   bakeTerrain();
   screen = 'map'; layout();
-  sel = G.heroes.find(h => h.owner === 0); centerOn(sel || G.towns.find(t => t.owner === 0));
+  sel = G.heroes.find(h => h.owner === G.me); centerOn(sel || G.towns.find(t => t.owner === G.me));
   renderHud(); renderPanel();
 }
 function centerOn(h) { if (!h) return; cam.x = h.x * T + 16 - V.lw / 2; cam.y = h.y * T + 16 - V.lh / 2; clampCam(); dirty = true; }
@@ -397,7 +444,7 @@ function drawMap() {
   for (const t of G.towns) if (seen(t.x, t.y)) text(t.name, t.x * T - cx, t.y * T - cy + 30, { size: ts, color: G.players[t.owner].color, box: '#181425cc', bold: true });
   for (const o of G.objects) if (o.guard && seen(o.x, o.y)) text(String(o.guard.army[0].count), o.x * T - cx + (o.type === 'monster' ? 26 : 2), o.y * T - cy + 28, { size: ts, box: '#a22633dd', bold: true });
   if (names) for (const o of G.objects) if (o.type !== 'monster' && seen(o.x, o.y)) text(label(o), o.x * T - cx + 16, o.y * T - cy + 38, { size: ts * 0.85, color: PAL.white, box: '#181425bb' });
-  for (const h of G.heroes) if (h.owner !== 0 && seen(h.x, h.y)) text(h.name, h.x * T - cx + 16, h.y * T - cy - 6, { size: ts * 0.9, color: G.players[h.owner].color, box: '#181425aa' });
+  for (const h of G.heroes) if (h.owner !== G.me && seen(h.x, h.y)) text(h.name, h.x * T - cx + 16, h.y * T - cy - 6, { size: ts * 0.9, color: G.players[h.owner].color, box: '#181425aa' });
   if (plan?.costs && sel) { const e = plan.path.at(-1), over = plan.costs.at(-1) - sel.mp, days = over <= 0 ? 1 : 1 + Math.ceil(over / Math.max(1, mpFull(G, sel))); // ile dni drogi
     if (days > 1) text(`${days} dni`, e.x * T - cx + 16, e.y * T - cy + 4, { size: ts * 0.9, color: PAL.white, box: '#a22633dd' }); }
   if (mouseT && !ptr && !busy) { const over = townOver(mouseT.x, mouseT.y), th = over ? { kind: 'town', obj: over } : thingAt(G, mouseT.x, mouseT.y); // podpis tego, co pod kursorem
@@ -422,7 +469,7 @@ function drawMini() {
   for (const o of G.objects) if ((o.type === 'mine' || o.type === 'agency') && !fogged(o.x, o.y)) { mc.fillStyle = o.owner >= 0 ? G.players[o.owner].color : PAL.lgray; mc.fillRect(o.x, o.y, 1, 1); }
   for (const t of G.towns) if (!fogged(t.x, t.y)) { mc.fillStyle = G.players[t.owner].color; mc.fillRect(t.x - 1, t.y - 1, 2, 2); }
   if (G.fog) { mc.fillStyle = '#0f0d18'; for (let i = 0; i < MW * MH; i++) if (!G.fog[i]) mc.fillRect(i % MW, (i / MW) | 0, 1, 1); }
-  for (const h of G.heroes) if (!fogged(h.x, h.y)) { mc.fillStyle = h.owner === 0 ? PAL.white : G.players[h.owner].color; mc.fillRect(h.x, h.y, 1, 1); }
+  for (const h of G.heroes) if (!fogged(h.x, h.y)) { mc.fillStyle = h.owner === G.me ? PAL.white : G.players[h.owner].color; mc.fillRect(h.x, h.y, 1, 1); }
   mc.strokeStyle = PAL.white; mc.lineWidth = 0.5; mc.strokeRect(cam.x / T + 0.25, cam.y / T + 0.25, V.lw / T - 0.5, V.lh / T - 0.5);
 }
 mini.addEventListener('pointerdown', e => {
@@ -432,17 +479,18 @@ mini.addEventListener('pointerdown', e => {
   clampCam(); miniTick = 0; dirty = true; e.stopPropagation();
 });
 
-export function renderHud() {
-  const hud = $('#hud'), on = screen === 'map' && G;
+export function renderHud() { hud(); showTip(); }
+function hud() {
+  const hd = $('#hud'), on = screen === 'map' && G;
   mini.style.display = on ? '' : 'none';
-  if (on && ED) { for (const id of ['#bHero', '#bTown', '#bEnd', '#bKing', '#bSave']) $(id).style.display = 'none'; const side = $('#side'); if (side.style.display !== 'none') { side.style.display = 'none'; layout(); } hud.innerHTML = `<b>🗺 Edytor map</b><span class="muted">${MW}×${MH} · ${G.towns.length} miast · ${G.objects.length} obiektów</span>`; return; }
+  if (on && ED) { for (const id of ['#bHero', '#bTown', '#bEnd', '#bKing', '#bSave']) $(id).style.display = 'none'; const side = $('#side'); if (side.style.display !== 'none') { side.style.display = 'none'; layout(); } hd.innerHTML = `<b>🗺 Edytor map</b><span class="muted">${MW}×${MH} · ${G.towns.length} miast · ${G.objects.length} obiektów</span>`; return; }
   for (const id of ['#bHero', '#bTown', '#bEnd', '#bKing', '#bSave']) $(id).style.display = on ? '' : 'none';
   $('#bNam').style.display = on ? '' : 'none';
   const side = $('#side'), was = side.style.display; side.style.display = on ? '' : 'none'; if (was !== side.style.display) layout();
-  if (!on) { hud.innerHTML = screen === 'battle' && BT ? `<b>Bitwa</b> runda ${BT.b.round}` : '<b>Herosi z Dykty</b>'; return; }
-  const p = G.players[0], f = FMAP[p.fid];
+  if (!on) { hd.innerHTML = screen === 'battle' && BT ? `<b>Bitwa</b> runda ${BT.b.round}` : '<b>Herosi z Dykty</b>'; return; }
+  const p = G.players[G.me], f = FMAP[p.fid];
   const ri = resIncome(G, p);
-  hud.innerHTML = `<span style="color:${f.color}">${f.symbol} ${esc(f.short)}</span><span>💰 <b>${p.gold}</b> <span class="muted">(+${income(G, p)})</span></span>${RESOURCES.map(r => `<span title="${r.name}">${r.icon} <b>${p.res[r.id] || 0}</b>${ri[r.id] ? `<span class="muted">(+${ri[r.id]})</span>` : ''}</span>`).join('')}<span>Dzień <b>${G.day}</b> · tydz. ${Math.ceil(G.day / 7)}</span>`
+  hd.innerHTML = `<span style="color:${f.color}">${f.symbol} ${esc(f.short)}</span><span>💰 <b>${p.gold}</b> <span class="muted">(+${income(G, p)})</span></span>${RESOURCES.map(r => `<span title="${r.name}">${r.icon} <b>${p.res[r.id] || 0}</b>${ri[r.id] ? `<span class="muted">(+${ri[r.id]})</span>` : ''}</span>`).join('')}${G.humans > 1 ? `<b style="color:${p.color}">${esc(p.name)}</b>` : ''}<span>Dzień <b>${G.day}</b> · tydz. ${Math.ceil(G.day / 7)}</span>`
     + (sel ? `<span>Ruch <b>${Math.floor(sel.mp)}</b>/${mpFull(G, sel)}</span>` : '');
   $('#bEnd').disabled = busy;
 }
@@ -452,7 +500,7 @@ function armyHTML(army, size = 36) {
 // panel boczny jak w Heroes: bohaterowie (pasek ruchu i many) i miasta; klik = wybierz/pokaż, podwójny klik w miasto = wejdź
 function renderSide() {
   const side = $('#side'); if (screen !== 'map' || !G) return;
-  const hs = G.heroes.filter(h => h.owner === 0), ts = G.towns.filter(t => t.owner === 0), col = G.players[0].color;
+  const hs = G.heroes.filter(h => h.owner === G.me), ts = G.towns.filter(t => t.owner === G.me), col = G.players[G.me].color;
   const bar = (v, c) => `<i style="height:${Math.round(100 * Math.max(0, Math.min(1, v)))}%;background:${c}"></i>`;
   side.innerHTML = `<div class="sidehd">Bohaterowie <span class="muted">${hs.length}/${MAXH}</span></div>`
     + hs.map((h, i) => `<button class="sitem ${h === sel ? 'sel' : ''}" data-sh="${i}" title="${esc(h.name)} · poz. ${h.level} · ruch ${Math.floor(h.mp)}/${mpFull(G, h)} · mana ${h.mana || 0}/${h.maxMana || 0}">${iconHTML(heroPortrait(FMAP[h.fid], h.lid || 0), 52)}<span class="bars"><span class="bar">${bar(h.mp / mpFull(G, h), '#63c74d')}</span><span class="bar">${bar((h.mana || 0) / (h.maxMana || 1), '#0099db')}</span></span></button>`).join('')
@@ -468,9 +516,9 @@ export function renderPanel() {
   const p = $('#panel');
   if (screen !== 'map' || !G) return;
   if (ED) return edPanel();
-  if (!sel || !G.heroes.includes(sel)) { sel = G.heroes.find(h => h.owner === 0) || null; }
+  if (!sel || !G.heroes.includes(sel)) { sel = G.heroes.find(h => h.owner === G.me) || null; }
   if (!sel) { p.innerHTML = '<span class="muted">Brak bohatera — najmij nowego w mieście.</span>'; return; }
-  const mine = G.heroes.filter(h => h.owner === 0);
+  const mine = G.heroes.filter(h => h.owner === G.me);
   renderSide();
   p.innerHTML = `<div class="unitinfo" title="Karta bohatera"><b>${esc(sel.name)}</b> ℹ<br>poz. ${sel.level} · Atak ${sel.att} · Obr. ${sel.def} · 📖 ${sel.mana || 0}</div>${armyHTML(sel.army)}`;
   p.querySelector('.unitinfo').onclick = () => unitCard(null, { hero: sel }); p.querySelector('.unitinfo').style.cursor = 'pointer';
@@ -492,13 +540,27 @@ export function renderPanel() {
 // wejście: przeciąganie mapy i stuknięcia
 let ptr = null, mouseT = null, dayBanner = 0;
 const localXY = e => { const r = fx.getBoundingClientRect(); return [(e.clientX - r.left) / V.css, (e.clientY - r.top) / V.css]; };
+const fingers = new Map(); let pinch = null; // dwa palce: powiększanie mapy
+function setZoom(z, x, y) { // punkt (x, y) ekranu zostaje w miejscu
+  z = Math.max(0.6, Math.min(2, z)); if (z === zoom) return;
+  const r = fx.getBoundingClientRect(), lx = (x - r.left) / V.css, ly = (y - r.top) / V.css, wx = cam.x + lx, wy = cam.y + ly, old = V.css;
+  zoom = z; layout(); cam.x = wx - lx * old / V.css; cam.y = wy - ly * old / V.css; clampCam();
+  try { localStorage.setItem('herosi-zoom', zoom); } catch {}
+}
+fx.addEventListener('wheel', e => { if (screen !== 'map' || !G) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY); }, { passive: false });
+for (const t of ['pointerup', 'pointercancel']) fx.addEventListener(t, e => { fingers.delete(e.pointerId); if (!fingers.size) pinch = null; });
 fx.addEventListener('pointerdown', e => {
+  fingers.set(e.pointerId, e);
+  if (fingers.size === 2 && screen === 'map') { const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom }; clearTimeout(ptr?.lp); ptr = null; }
+  if (pinch) return;
   if (e.button === 2) { if (BT?.targeting) { BT.targeting = null; say('Czar anulowany.'); dirty = true; return; } infoAt(e); return; } // prawy przycisk: karta jednostki (jak w Heroes)
   ptr = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, drag: false };
   ptr.lp = setTimeout(() => { if (ptr && !ptr.drag) { ptr.long = true; infoAt(e); } }, 500); // długie przytrzymanie na dotyku
   fx.setPointerCapture(e.pointerId);
 });
 fx.addEventListener('pointermove', e => {
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
+  if (pinch) { if (fingers.size === 2) { const [a, b] = [...fingers.values()]; setZoom(pinch.zoom * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2); } return; }
   if (screen === 'battle' && BT) { const [lx, ly] = localXY(e), h = hexAt(lx - SIDE, ly - TOP), k = h.n <= 1 && h.x >= 0 && h.y >= 0 && h.x < COLS && h.y < ROWS ? h : null; if (k?.x !== BT.hover?.x || k?.y !== BT.hover?.y) { BT.hover = k; dirty = true; } }
   if (screen === 'map' && e.pointerType === 'mouse') { const [lx, ly] = localXY(e), x = Math.floor((lx + cam.x) / T), y = Math.floor((ly + cam.y) / T); if (x !== mouseT?.x || y !== mouseT?.y) mouseT = { x, y }; }
   if (!ptr) return;
@@ -529,7 +591,7 @@ function advBook() {
 }
 // mapa skarbu (obeliski): wycinek terenu wokół skarbu zakryty kawałkami układanki
 function puzzleScreen() {
-  const p = G.players[0], n = (p.obelisks || []).length, g = G.grail, W = 12, H = 9, ox = Math.max(0, Math.min(MW - W, g.x - 4 - (G.seed % 4))), oy = Math.max(0, Math.min(MH - H, g.y - 3 - (G.seed % 3)));
+  const p = G.players[G.me], n = (p.obelisks || []).length, g = G.grail, W = 12, H = 9, ox = Math.max(0, Math.min(MW - W, g.x - 4 - (G.seed % 4))), oy = Math.max(0, Math.min(MH - H, g.y - 3 - (G.seed % 3)));
   const c = document.createElement('canvas'), px = 32, S = G.terrain.S; c.width = W * px; c.height = H * px; const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
   x.drawImage(G.terrain, ox * T * S, oy * T * S, W * T * S, H * T * S, 0, 0, W * px, H * px);
   x.strokeStyle = PAL.red; x.lineWidth = 4; const cx = (g.x - ox + 0.5) * px, cy = (g.y - oy + 0.5) * px; x.beginPath(); x.moveTo(cx - 9, cy - 9); x.lineTo(cx + 9, cy + 9); x.moveTo(cx + 9, cy - 9); x.lineTo(cx - 9, cy + 9); x.stroke();
@@ -608,11 +670,11 @@ function meetScreen(a, b) {
 }
 // plotki w tawernie (jak Gildia Złodziei): ranking partii; im więcej tawern, tym więcej szczegółów
 export function rankingHTML() {
-  const ps = G.players.filter(p => p.alive && !p.neutral), info = G.towns.filter(t => t.owner === 0 && t.built.tavern).length;
+  const ps = G.players.filter(p => p.alive && !p.neutral), info = G.towns.filter(t => t.owner === G.me && t.built.tavern).length;
   const army = p => G.heroes.filter(h => h.owner === p.id).reduce((v, h) => v + armyValue(h.army), 0) + G.towns.filter(t => t.owner === p.id).reduce((v, t) => v + armyValue(t.garrison), 0);
   const place = (p, f) => 1 + ps.filter(q => f(q) > f(p)).length;
   const best = p => G.heroes.filter(h => h.owner === p.id).sort((a, b) => b.level - a.level)[0];
-  const rows = ps.map(p => { const f = FMAP[p.fid], b = best(p); return `<tr><td style="color:${p.color}">${f.symbol} ${esc(f.short)}</td><td>${G.towns.filter(t => t.owner === p.id).length}</td><td>${G.heroes.filter(h => h.owner === p.id).length}</td><td>${place(p, q => q.gold)}.</td><td>${place(p, army)}.</td><td>${info >= 2 || p.id === 0 ? (b ? `${esc(b.name)} (${b.level})` : '—') : '?'}</td></tr>`; }).join('');
+  const rows = ps.map(p => { const f = FMAP[p.fid], b = best(p); return `<tr><td style="color:${p.color}">${f.symbol} ${esc(f.short)}</td><td>${G.towns.filter(t => t.owner === p.id).length}</td><td>${G.heroes.filter(h => h.owner === p.id).length}</td><td>${place(p, q => q.gold)}.</td><td>${place(p, army)}.</td><td>${info >= 2 || p.id === G.me ? (b ? `${esc(b.name)} (${b.level})` : '—') : '?'}</td></tr>`; }).join('');
   return `<h3>Sondaż przy barze</h3><table class="rank"><tr><th>Partia</th><th>Miasta</th><th>Bohaterowie</th><th>Złoto</th><th>Armia</th><th>Najlepszy bohater</th></tr>${rows}</table><p class="muted">Miejsca w rankingu, nie liczby. Najlepszych bohaterów rywali zdradzą plotki dopiero z dwóch tawern.</p>`;
 }
 // karta jednostki: nazwa, statystyki, zdolności, aktualne efekty (prawy przycisk / przytrzymanie)
@@ -637,12 +699,12 @@ function unitCard(u, o = {}) {
       <h3>Umiejętności</h3><p>${Object.entries(h.skills || {}).map(([id, l]) => `<span class="tag" title="${esc(SKILLN[id].txt(l))}">${esc(SKILLN[id].name)} (${SKILL_LV[l]})</span>`).join(' ') || '<span class="muted">brak</span>'}</p>
       ${Object.keys(h.machines || {}).length ? `<h3>Machiny</h3><p>${Object.keys(h.machines).map(k => `<span class="tag" title="${esc(MACHINES[k].desc)}">${esc(MACHINES[k].name)}</span>`).join(' ')}</p>` : ''}
       <h3>Artefakty</h3><p>${(h.arts || []).map(id => { const a = artById(id); return `<span class="tag" title="${esc(artText(a))}">${esc(a.name)}</span>`; }).join(' ') || '<span class="muted">brak — szukaj ich na mapie</span>'}</p>
-      <div class="row">${h.owner === 0 && G.heroes.includes(h) ? '<button data-a="fire">Zwolnij</button>' : ''}<span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, a => {
+      <div class="row">${h.owner === G.me && G.heroes.includes(h) ? '<button data-a="fire">Zwolnij</button>' : ''}<span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, a => {
         if (a === 'fire') {
           G.hooks.choose('Zwolnić bohatera?', `${h.name} odejdzie razem z całą armią i artefaktami.`, ['Anuluj', 'Zwolnij']).then(k => {
             if (k !== 1) return;
             if (!dismissHero(G, h)) { say('Nie można zwolnić ostatniego bohatera, gdy nie masz żadnego miasta.'); return; }
-            if (sel === h) sel = G.heroes.find(x => x.owner === 0) || null;
+            if (sel === h) sel = G.heroes.find(x => x.owner === G.me) || null;
             say(`${h.name} odchodzi „do biznesu”. Rada nadzorcza już czeka.`); plan = null; renderHud(); renderPanel(); dirty = true;
           });
           return;
@@ -698,16 +760,16 @@ async function mapTap(x, y) {
   if (ED && G) { edTap(x, y); renderHud(); return; }
   if (busy || !G || G.over) return;
   // klik w budynek: własne miasto od razu się otwiera (jak w Heroes), do cudzego prowadzi trasa przez bramę
-  const over = townOver(x, y); if (over?.owner === 0) { ptrMeet = false; townScreen(over); return; } if (over) { x = over.x; y = over.y; }
+  const over = townOver(x, y); if (over?.owner === G.me) { ptrMeet = false; townScreen(over); return; } if (over) { x = over.x; y = over.y; }
   const th = thingAt(G, x, y);
   // własny bohater: pierwsze stuknięcie wybiera; gdy inny bohater ma już do niego trasę — drugie idzie na spotkanie
-  if (th?.kind === 'hero' && th.obj.owner === 0 && !(sel && th.obj !== sel && plan && plan.x === x && plan.y === y)) {
+  if (th?.kind === 'hero' && th.obj.owner === G.me && !(sel && th.obj !== sel && plan && plan.x === x && plan.y === y)) {
     if (sel && th.obj !== sel) { const D = distMap(G, sel), path = pathFrom(D, x, y); if (path.length && !ptrMeet) { plan = { x, y, path }; sel.goal = { x, y }; ptrMeet = true; say(`${th.obj.name}: stuknij ponownie, aby się spotkać i wymienić oddziały (albo wybierz go w panelu).`); dirty = true; return; } }
-    if (th.obj === sel) { const t = G.towns.find(t => t.owner === 0 && t.x === x && t.y === y); if (t) { ptrMeet = false; townScreen(t); return; } } // wybrany bohater stoi w bramie
+    if (th.obj === sel) { const t = G.towns.find(t => t.owner === G.me && t.x === x && t.y === y); if (t) { ptrMeet = false; townScreen(t); return; } } // wybrany bohater stoi w bramie
     ptrMeet = false; sel = th.obj; showGoal(); renderHud(); renderPanel(); dirty = true; return;
   }
   ptrMeet = false;
-  if (th?.kind === 'town' && th.obj.owner === 0 && (!sel || (sel.x === x && sel.y === y))) { townScreen(th.obj); return; }
+  if (th?.kind === 'town' && th.obj.owner === G.me && (!sel || (sel.x === x && sel.y === y))) { townScreen(th.obj); return; }
   if (!sel) return;
   if (plan && plan.x === x && plan.y === y) {
     return goOn();
@@ -718,13 +780,13 @@ async function mapTap(x, y) {
 }
 function describe(th) {
   if (G.fog && !G.fog[th.obj.y * MW + th.obj.x]) return 'Nieznany teren. Wyślij tam bohatera.';
-  if (th.kind === 'town') return `${th.obj.name} (${FMAP[th.obj.fid].short}). Stuknij ponownie, aby ${th.obj.owner === 0 ? 'wejść' : 'zaatakować'}.`;
-  if (th.kind === 'hero' && th.obj.owner === 0) return `${th.obj.name}: twój bohater.`;
+  if (th.kind === 'town') return `${th.obj.name} (${FMAP[th.obj.fid].short}). Stuknij ponownie, aby ${th.obj.owner === G.me ? 'wejść' : 'zaatakować'}.`;
+  if (th.kind === 'hero' && th.obj.owner === G.me) return `${th.obj.name}: twój bohater.`;
   if (th.kind === 'hero') return `${th.obj.name}: armia ~${armyValue(th.obj.army)} zł. Stuknij ponownie, aby zaatakować.`;
   const o = th.obj, g = o.guard ? ` Strzeże: ${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name}.` : '';
   if (o.type === 'monster') return `${o.gate ? 'Straż przejścia: ' : ''}${G.tiles[o.y * MW + o.x] === 2 ? 'Piraci: ' : ''}${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name} (${specText(UNITS[o.guard.army[0].uid])}). Stuknij ponownie, aby zaatakować${G.tiles[o.y * MW + o.x] === 2 ? ' (bitwa na pokładach, bez machin)' : ''}.`;
   const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
-  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === 0 ? ', twoja' : o.owner > 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'boat' ? 'Łódź. Wsiądź, żeby pływać po jeziorze; zejście na ląd kończy ruch' : o.type === 'flotsam' ? `Dryfująca paczka (${o.amount} zł i 3 ${RESN[o.res].icon}), tylko z łodzi` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
+  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === G.me ? ', twoja' : o.owner >= 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'boat' ? 'Łódź. Wsiądź, żeby pływać po jeziorze; zejście na ląd kończy ruch' : o.type === 'flotsam' ? `Dryfująca paczka (${o.amount} zł i 3 ${RESN[o.res].icon}), tylko z łodzi` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
   return `${what}.${g} Stuknij ponownie, aby iść.`;
 }
 const label = o => describe({ kind: 'obj', obj: o }).split(/[.(:,]/)[0].trim();
@@ -735,9 +797,13 @@ function centerSoft(h) {
 function afterAction() {
   renderHud(); renderPanel(); dirty = true;
   if (G.over) return gameOver();
+  const me = G.players[G.me];
+  if (!me.alive) return modal(`<h2>${esc(me.name)} odpada</h2><p class="quote">Bez miast i bohaterów zostaje już tylko komentowanie w internecie.</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">Dalej</button></div>`, () => { closeModal(); endDay(); });
   if (G.pendingWeek) { sfx('week'); const ev = G.pendingWeek; G.pendingWeek = null; modal(`${ev.month ? `<h2>${esc(ev.month.name)}</h2><p class="quote">${esc(ev.month.desc)}</p>` : ''}<h2>${esc(ev.name)}</h2><p class="quote">${esc(ev.desc)}</p><p class="muted">W miastach pojawili się nowi rekruci.</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">Dalej</button></div>`, () => { closeModal(); afterAction(); }); return; }
+  const D = me.dilemma && DILEMMAS.find(q => q.id === me.dilemma);
+  if (D) return modal(`<h2>${esc(D.name)}</h2><p class="quote">${esc(D.text)}</p><div class="list">${D.opts.map((o, i) => `<button data-a="${i}" ${canChoose(me, o) ? '' : 'disabled'}>${esc(o.txt)}</button>`).join('')}</div>`, a => { const o = D.opts[a]; if (choose(G, me, o)) { closeModal(); say(o.out); afterAction(); } });
   if (G.pendingPuzzle) { G.pendingPuzzle = false; return puzzleScreen(); }
-  const lv = G.heroes.find(h => h.owner === 0 && h.points > 0);
+  const lv = G.heroes.find(h => h.owner === G.me && h.points > 0);
   if (lv) levelUp(lv);
 }
 // awans: gracz wybiera premię (jak umiejętności w Heroes, tylko krócej)
@@ -750,8 +816,8 @@ function levelUp(h) {
     learnSkill(h, a); h.points--; closeModal(); renderHud(); afterAction();
   });
 }
-$('#bHero').onclick = () => { const hs = G.heroes.filter(h => h.owner === 0); if (!hs.length) return; sel = hs[(hs.indexOf(sel) + 1) % hs.length]; showGoal(); centerOn(sel); renderHud(); renderPanel(); };
-$('#bTown').onclick = () => { const t = G.towns.find(t => t.owner === 0); if (t) townScreen(t); };
+$('#bHero').onclick = () => { const hs = G.heroes.filter(h => h.owner === G.me); if (!hs.length) return; sel = hs[(hs.indexOf(sel) + 1) % hs.length]; showGoal(); centerOn(sel); renderHud(); renderPanel(); };
+$('#bTown').onclick = () => { const t = G.towns.find(t => t.owner === G.me); if (t) townScreen(t); };
 $('#bEnd').onclick = endDay;
 $('#bKing').onclick = kingdom;
 // sondaż poparcia (jak gildia złodziei w Heroes): porównanie graczy, miejsca w rankingach
@@ -761,8 +827,8 @@ function ranking() {
     ['Siła armii', p => heroes(p).reduce((v, h) => v + armyValue(h.army), 0)], ['Najlepszy bohater', p => Math.max(0, ...heroes(p).map(h => h.level))], ['Artefakty', p => heroes(p).reduce((v, h) => v + (h.arts || []).length, 0)]];
   const place = (f, p) => 1 + ps.filter(q => f(q) > f(p)).length;
   modal(`<h2>📊 Sondaż Poparcia</h2><p class="muted">Ośrodek badania opinii „Prawie Rzetelny”. Miejsce w rankingu (1 = najlepiej). Dokładne liczby — tylko twoje.</p>
-    <table><tr><th>Kategoria</th>${ps.map(p => `<th style="color:${p.color}">${esc(p.human ? 'Ty' : FMAP[p.fid].short)}</th>`).join('')}</tr>
-    ${cols.map(([n, f]) => `<tr><td>${n}</td>${ps.map(p => `<td class="num">${place(f, p)}.${p.human ? ` <span class="muted">(${f(p)})</span>` : ''}</td>`).join('')}</tr>`).join('')}</table>
+    <table><tr><th>Kategoria</th>${ps.map(p => `<th style="color:${p.color}">${esc(p.id === G.me ? 'Ty' : p.human ? p.name : FMAP[p.fid].short)}</th>`).join('')}</tr>
+    ${cols.map(([n, f]) => `<tr><td>${n}</td>${ps.map(p => `<td class="num">${place(f, p)}.${p.id === G.me ? ` <span class="muted">(${f(p)})</span>` : ''}</td>`).join('')}</tr>`).join('')}</table>
     <div class="row"><span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, () => closeModal());
 }
 const sndIcon = () => { $('#bSnd').textContent = isMuted() ? '🔇' : '🔊'; $('#bMus').style.opacity = musicOn() ? 1 : 0.4; };
@@ -775,8 +841,8 @@ $('#bSpd').onclick = () => { speed = speed === 4 ? 1 : speed * 2; try { localSto
 // ---------- skróty klawiszowe ----------
 document.addEventListener('click', e => { if (e.detail) e.target.closest?.('button')?.blur(); }); // po kliknięciu myszą spacja i Enter nie powtarzają przycisku
 const KEYS = {
-  map: { ' ': endDay, e: endDay, m: goOn, n: () => $('#bNam').click(), h: () => $('#bHero').click(), t: () => $('#bTown').click(), k: kingdom, s: () => $('#bSave').click() },
-  battle: { ' ': () => doAction({ type: 'defend' }), d: () => doAction({ type: 'defend' }), w: () => doAction({ type: 'wait' }), a: () => BT && !BT.deploy && toggleAuto(),
+  map: { ' ': endDay, e: endDay, m: goOn, n: () => $('#bNam').click(), h: () => $('#bHero').click(), t: () => $('#bTown').click(), k: kingdom, s: quickSave },
+  battle: { ' ': () => doAction({ type: 'defend' }), d: () => doAction({ type: 'defend' }), w: () => doAction({ type: 'wait' }), a: () => BT && !BT.deploy && !BT.duel && toggleAuto(),
     c: () => { const sd = BT?.b.sides[BT.hs]; if (humanTurn() && sd.castRound !== BT.b.round && sd.hero?.spells?.some(id => !SPELLN[id].adv)) spellBook(); },
     enter: () => BT?.deploy?.done(), escape: () => { if (BT?.targeting) { BT.targeting = null; say('Czar anulowany.'); dirty = true; } } },
 };
@@ -800,7 +866,7 @@ document.addEventListener('click', e => { if (e.target.closest('button:not(:disa
 let kTab = 'h';
 function kingdom() {
   at('krolestwo');
-  const p = G.players[0], ri = resIncome(G, p), towns = G.towns.filter(t => t.owner === 0), heroes = G.heroes.filter(h => h.owner === 0), goal = GOALS[G.goal] || GOALS.podboj;
+  const p = G.players[G.me], ri = resIncome(G, p), towns = G.towns.filter(t => t.owner === G.me), heroes = G.heroes.filter(h => h.owner === G.me), goal = GOALS[G.goal] || GOALS.podboj;
   const slots = army => `<div class="kslots">${[...Array(7)].map((_, i) => { const a = army[i]; return a ? `<div class="kslot" title="${esc(UNITS[a.uid].name)}">${iconHTML(unitSprite(UNITS[a.uid], false, 2), 36)}<span class="n">${a.count}</span></div>` : '<div class="kslot empty"></div>'; }).join('')}</div>`;
   const stat = (label, v) => `<span><i>${label}</i><b>${v}</b></span>`;
   const heroCard = h => { const f = FMAP[h.fid];
@@ -813,7 +879,7 @@ function kingdom() {
     const recruits = f.units.filter(u => t.built['d' + u.tier]).map(u => { const up = t.built['u' + u.tier] ? UNITS[UPG[u.id]] : u; return `<div class="kslot" title="${esc(up.name)}: do kupienia ${t.pool[u.id] || 0}, przyrost ${weeklyGrowth(t, u)}/tydz.">${iconHTML(unitSprite(up, false, 2), 36)}<span class="n">${t.pool[u.id] || 0}</span></div>`; }).join('');
     return `<button class="kcard" data-a="t:${t.id}">${iconHTML(townSprite(f, p.color, 1), 56)}<div class="kbody"><div class="khead"><b style="color:${f.color}">${f.symbol} ${esc(t.name)}</b><span class="muted">${esc(hall)} · ${fort} · +${townIncome(t)} zł/dzień${h ? ' · w mieście: ' + esc(h.name) : ''}</span><span class="${t.builtToday ? 'bad' : 'good'}">${t.builtToday ? 'dziś już budowano' : 'można budować'}</span></div>
       <div class="krow"><div><i class="muted">Garnizon</i>${slots(t.garrison)}</div><div><i class="muted">Do werbunku (przyrost co tydzień)</i><div class="kslots">${recruits || '<span class="muted">brak siedlisk</span>'}</div></div></div></div></button>`; };
-  const mines = MINES.map(m => ({ m, n: G.objects.filter(o => o.type === 'mine' && o.mine === m.id && o.owner === 0).length }));
+  const mines = MINES.map(m => ({ m, n: G.objects.filter(o => o.type === 'mine' && o.mine === m.id && o.owner === G.me).length }));
   const gold = { miasta: towns.reduce((v, t) => v + townIncome(t), 0), kopalnie: mines.reduce((v, { m, n }) => v + (m.income || 0) * n, 0), umiejętności: heroes.reduce((v, h) => v + [0, 100, 250, 500][h.skills?.gosp || 0], 0) };
   const treasury = `<div class="kres">${[['💰', 'Złoto', p.gold, income(G, p)], ...RESOURCES.map(r => [r.icon, r.name, p.res[r.id] || 0, ri[r.id] || 0])].map(([ic, n, v, d]) => `<div><span class="big">${ic}</span><b>${v}</b><span class="muted">${esc(n)} · +${d}/dzień</span></div>`).join('')}</div>
     <h3>Dochód złota</h3><table class="rank">${Object.entries(gold).map(([k, v]) => `<tr><td>${k[0].toUpperCase() + k.slice(1)}</td><td>+${v} zł</td></tr>`).join('')}<tr><td><b>Razem dziennie</b>${FMAP[p.fid].mods.income ? ` <span class="muted">(premia frakcji ×${FMAP[p.fid].mods.income})</span>` : ''}${G.week?.id === 'podatek' ? ' <span class="bad">(Tydzień Nowego Podatku −20%)</span>' : ''}</td><td><b>+${income(G, p)} zł</b></td></tr></table>
@@ -821,7 +887,7 @@ function kingdom() {
     <p class="row"><button data-a="rank">📊 Sondaż Poparcia</button><button data-a="puzzle">🗺 Mapa skarbu (${(p.obelisks || []).length}/6)</button></p>`;
   const tabs = [['h', `Bohaterowie (${heroes.length}/${MAXH})`], ['t', `Miasta (${towns.length})`], ['s', 'Skarbiec']];
   modal(`<h2>Przegląd królestwa</h2>
-    <p class="muted">Dzień ${G.day}, tydzień ${Math.ceil(G.day / 7)}${G.week ? ` — <i>${esc(G.week.name)}</i>` : ''}${G.month ? ` · <i>${esc(G.month.name)}</i>` : ''} · ${G.mission !== undefined ? `misja: <b>${esc(CAMPAIGN[G.mission].name)}</b> · ` : ''}cel: <b>${esc(goal.name)}</b> — ${esc(goalDesc(G.goal, { gold: G.goalGold, days: G.days }))}${G.days ? ` (zostało ${Math.max(0, G.days - G.day + 1)} dni)` : ''}</p>
+    <p class="muted">Dzień ${G.day}, tydzień ${Math.ceil(G.day / 7)}${G.week ? ` — <i>${esc(G.week.name)}</i>` : ''}${G.month ? ` · <i>${esc(G.month.name)}</i>` : ''} · ${G.mission !== undefined ? `misja: <b>${esc(CAMPAIGN[G.mission].name)}</b> · ` : ''}cel: <b>${esc(goal.name)}</b> — ${esc(goalDesc(G.goal, { gold: G.goalGold, towns: G.goalTowns, days: G.days }))}${G.days ? ` (zostało ${Math.max(0, G.days - G.day + 1)} dni)` : ''}</p>
     <div class="ktabs">${tabs.map(([k, n]) => `<button data-a="tab:${k}" class="${kTab === k ? 'main' : ''}">${n}</button>`).join('')}</div>
     <div class="klist">${kTab === 'h' ? heroes.map(heroCard).join('') || '<p class="muted">Brak bohaterów — najmij kogoś w Barze Mlecznym.</p>' : kTab === 't' ? towns.map(townCard).join('') || '<p class="muted">Brak miast.</p>' : treasury}</div>
     <div class="row"><span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, a => {
@@ -835,20 +901,38 @@ function kingdom() {
 }
 async function endDay() {
   if (busy || !G || G.over || ED) return;
-  busy = true; plan = null; renderHud();
+  const next = G.players.find(p => p.human && p.alive && p.id > G.me);
+  if (next) { setMe(G, next.id); saveGame(SES); return passScreen(); }
+  saveGame(SES); busy = true; plan = null; renderHud(); // odświeżenie w bitwie obronnej wraca do końca własnej tury
   for (const p of G.players) {
     if (p.human || !p.alive || G.over) continue;
     say(`Tura: ${FMAP[p.fid].name}…`);
     await aiTurn(G, p, (h, from) => { if (!(G.fog?.[h.y * MW + h.x] || G.fog?.[from.y * MW + from.x])) { dirty = true; return; } centerSoft(h); return march(h, from, 110); }); // widoczny marsz rywala (kamera za nim), poza mgłą bez zwłoki
   }
-  if (!G.over) { newDay(G); say(`Dzień ${G.day}.`); dayBanner = performance.now(); if (sel && G.heroes.includes(sel)) centerOn(sel); saveGame(AUTO); saveGame(SES); } // kamera wraca do twojego bohatera
-  busy = false; showGoal(); afterAction();
+  if (!G.over) {
+    const first = G.players.find(p => p.human && p.alive); if (first.id !== G.me) setMe(G, first.id);
+    newDay(G); say(`Dzień ${G.day}.`); dayBanner = performance.now(); if (sel && G.heroes.includes(sel)) centerOn(sel); saveGame(AUTO); saveGame(SES); // kamera wraca do twojego bohatera
+  }
+  busy = false; if (G.humans > 1 && !G.over) return passScreen();
+  showGoal(); afterAction();
+}
+// gra na zmianę: zasłona między turami, potem wiadomości z czasu, gdy grali inni
+function passScreen() {
+  const p = G.players[G.me], f = FMAP[p.fid]; plan = sel = null; $('#ticker').innerHTML = '';
+  $('#modal').classList.add('cover');
+  modal(`<h2 style="color:${p.color}">Teraz: ${esc(p.name)}</h2><p>${f.symbol} ${esc(f.name)} · dzień ${G.day}</p><p class="muted">Oddaj komputer. Reszta patrzy w sufit i nie komentuje.</p><div class="row"><span class="sep"></span><button class="main" data-a="ok">Siedzę, gramy ▶</button></div>`, () => {
+    closeModal(); sel = G.heroes.find(h => h.owner === G.me) || null; centerOn(sel || G.towns.find(t => t.owner === G.me));
+    if (G.day > 1 && G.day % 7 === 1) G.pendingWeek = G.week;
+    const news = p.news || []; p.news = []; dayBanner = performance.now(); showGoal(); renderHud();
+    if (!news.length) return afterAction();
+    modal(`<h2>Co cię ominęło</h2><ul class="abil">${news.map(t => `<li>${esc(t)}</li>`).join('')}</ul><div class="row"><span class="sep"></span><button class="main" data-a="ok">Trudno</button></div>`, () => { closeModal(); afterAction(); });
+  });
 }
 function gameOver() {
-  const win = G.over === 'win', f = FMAP[chosen], L = f.leaders[chosenLid], mi = G.mission;
+  const win = G.over === 'win', W = G.players[win ? G.winner ?? G.me : G.me], f = FMAP[W.fid], L = f.leaders[W.lid || 0], mi = G.mission;
   if (mi !== undefined) { // misja kampanii: postęp, epilog, następna misja albo powtórka
     const m = CAMPAIGN[mi], next = CAMPAIGN[mi + 1];
-    const vet = G.heroes.filter(h => h.owner === 0).sort((a, b) => b.xp - a.xp)[0];
+    const vet = G.heroes.filter(h => h.owner === G.me).sort((a, b) => b.xp - a.xp)[0];
     if (win) try {
       localStorage.setItem(CAMP, String(Math.max(campDone(), mi + 1)));
       if (vet && next) localStorage.setItem(VET, JSON.stringify({ from: mi, name: vet.name, mpBonus: vet.mpMax - heroBaseMp(vet.fid), ...Object.fromEntries(VKEYS.map(k => [k, vet[k]])) }));
@@ -857,8 +941,8 @@ function gameOver() {
       <p class="muted">${esc(m.name)} · dzień ${G.day}.${win && vet && next ? ` Do następnej misji przechodzi weteran: ${esc(vet.name)} (poz. ${vet.level}).` : ''}</p><div class="row"><button data-a="camp">📜 Kampania</button><span class="sep"></span>${win ? (next ? `<button class="main" data-a="next">Misja ${mi + 2}: ${esc(next.name)} ▶</button>` : '<button class="main" data-a="camp">Kampania ukończona!</button>') : '<button class="main" data-a="retry">Spróbuj ponownie</button>'}</div>`,
       a => { if (a === 'next') { chosenLid = 0; missionBriefing(mi + 1); } else if (a === 'retry') missionBriefing(mi); else campaignScreen(); });
   }
-  modal(`<h2>${win ? 'Zwycięstwo!' : 'Koniec kadencji'}</h2>
-    <p>${win && G.goal === 'graal' && G.grail?.found ? `${esc(L.name)} podpisuje Złoty Kontrakt i przejmuje kraj bez wyborów. ${esc(L.quote)}` : win && G.goal === 'bogactwo' && G.players[0].gold >= 50000 ? `Skarbiec pęka w szwach. ${esc(L.name)} kupuje kraj za gotówkę.` : win ? `${esc(L.name)} przejmuje cały kraj. ${esc(L.quote)}` : 'Twoja frakcja zniknęła z mapy. Komentatorzy już piszą, że „to było do przewidzenia”.'}</p>
+  modal(`<h2>${win ? (G.humans > 1 ? `Wygrywa: ${esc(W.name)}` : 'Zwycięstwo!') : 'Koniec kadencji'}</h2>
+    <p>${win && G.goal === 'graal' && G.grail?.found ? `${esc(L.name)} podpisuje Złoty Kontrakt i przejmuje kraj bez wyborów. ${esc(L.quote)}` : win && G.goal === 'bogactwo' && W.gold >= 50000 ? `Skarbiec pęka w szwach. ${esc(L.name)} kupuje kraj za gotówkę.` : win ? `${esc(L.name)} przejmuje cały kraj. ${esc(L.quote)}` : 'Twoja frakcja zniknęła z mapy. Komentatorzy już piszą, że „to było do przewidzenia”.'}</p>
     <p class="muted">Dzień ${G.day}.</p><div class="row"><span class="sep"></span><button class="main" data-a="new">Nowa gra</button></div>`, () => menu());
 }
 
@@ -866,7 +950,7 @@ function gameOver() {
 function agencyScreen(o, h) {
   return new Promise(resolve => {
     const draw = () => {
-      const u = UNITS[o.uid], c = unitCost(u), p = G.players[0];
+      const u = UNITS[o.uid], c = unitCost(u), p = G.players[G.me];
       modal(`<h2>${AGENCY}</h2><p class="muted">„Elastyczne formy zatrudnienia”. Co tydzień nowi chętni. 💰 ${p.gold} zł</p>
         <div class="li">${iconHTML(unitSprite(u, false, 2), 64)}<div class="grow"><b>${esc(u.name)}</b><div class="unitinfo">${esc(u.desc)}<br><i>${esc(specText(u))}</i></div></div>
         <span class="muted">${c} zł ${resText(unitRes(u))} · dost. ${o.stock}</span><button data-a="r1" ${o.stock && p.gold >= c && !missingRes(p, unitRes(u)).length ? '' : 'disabled'}>Kup 1</button><button data-a="rm" ${o.stock && p.gold >= c && !missingRes(p, unitRes(u)).length ? '' : 'disabled'}>Kup max</button></div>
@@ -885,10 +969,10 @@ function agencyScreen(o, h) {
 // podsumowanie bitwy jak w Heroes: wynik, straty obu stron, doświadczenie
 function battleResult(b, hs) {
   return new Promise(resolve => {
-    const win = b.winner === hs, lost = side => b.stacks.filter(s => s.side === side).map(s => ({ uid: s.uid, count: s.orig - Math.min(s.count, s.orig) })).filter(x => x.count > 0);
+    const win = b.winner === hs, duel = b.sides.every(s => G.players[s.owner]?.human), lost = side => b.stacks.filter(s => s.side === side).map(s => ({ uid: s.uid, count: s.orig - Math.min(s.count, s.orig) })).filter(x => x.count > 0);
     const names = b.sides.map(s => s.hero?.name || 'Niezrzeszeni');
     sfx(win ? 'win' : 'lose');
-    modal(`<h2>${b.fled?.side === hs ? (b.fled.kind === 'retreat' ? 'Odwrót' : 'Kapitulacja') : win ? 'Zwycięstwo!' : 'Porażka'}</h2>
+    modal(`<h2>${b.fled?.side === hs ? (b.fled.kind === 'retreat' ? 'Odwrót' : 'Kapitulacja') : duel ? `Wygrywa: ${esc(G.players[b.sides[b.winner].owner].name)}` : win ? 'Zwycięstwo!' : 'Porażka'}</h2>
       <p class="quote">${esc(win ? pick(MSG.win) : pick(MSG.lose))}</p>
       <div class="row" style="align-items:flex-start"><div class="grow"><b>${esc(names[hs])}</b> — straty:<div class="row">${armyHTML(lost(hs), 40)}</div></div>
       <div class="grow"><b>${esc(names[1 - hs])}</b> — straty:<div class="row">${armyHTML(lost(1 - hs), 40)}</div></div></div>
@@ -899,35 +983,35 @@ function battleResult(b, hs) {
 // banda chce się przyłączyć (jak w Heroes): za opłatą
 function joinOffer(o, h, cost) {
   return new Promise(resolve => {
-    const g = o.guard.army[0], u = UNITS[g.uid], p = G.players[0];
+    const g = o.guard.army[0], u = UNITS[g.uid], p = G.players[G.me];
     modal(`<div class="row">${iconHTML(unitSprite(u, false, 3), 96)}<div class="grow"><h2>${esc(u.name)} × ${g.count}</h2><p>Widząc twoją armię, banda proponuje: „Weźcie nas do siebie. Za ${cost} zł nie będziemy pytać, dla kogo pracujemy”.</p></div></div>
       <div class="row"><span class="sep"></span><button data-a="no">Walczymy</button><button class="main" data-a="yes" ${p.gold >= cost && (h.army.length < 7 || h.army.some(a => a.uid === g.uid)) ? '' : 'disabled'}>Przyjmij (${cost} zł)</button></div>`, a => { closeModal(); resolve(a === 'yes'); });
   });
 }
 async function battleHook(cfg) {
-  const b = createBattle(cfg), hs = cfg.sides.findIndex(s => s.human);
+  const b = createBattle(cfg), own = cfg.sides.findIndex(s => s.human && s.owner === G.me), hs = own >= 0 ? own : cfg.sides.findIndex(s => s.human), duel = cfg.sides.every(s => s.human);
   if (hs < 0) autoBattle(b);
   else {
     const names = cfg.sides.map(s => s.hero?.name || (s.neutral ? 'Niezrzeszeni' : 'Garnizon')), en = cfg.sides[1 - hs];
-    const quick = await new Promise(r => modal(`<h2>Bitwa${cfg.place ? ' o ' + esc(cfg.place) : ''}</h2><p>${esc(names[hs])} kontra ${esc(names[1 - hs])}.</p><div class="row">${armyHTML(en.army, 40)}</div>
+    const quick = await new Promise(r => modal(`<h2>Bitwa${cfg.place ? ' o ' + esc(cfg.place) : ''}</h2>${duel ? '<p><b>Bitwa dwóch graczy:</b> siadacie razem i ruszacie się na zmianę.</p>' : G.humans > 1 && own < 0 ? `<p><b>Broni się: ${esc(G.players[cfg.sides[hs].owner].name)}.</b> Ta osoba siada teraz do komputera.</p>` : ''}<p>${esc(names[hs])} kontra ${esc(names[1 - hs])}.</p><div class="row">${armyHTML(en.army, 40)}</div>
       <p class="muted">Szybka bitwa: komputer rozegra ją za ciebie (z czarami i umiejętnością przywódcy) i pokaże wynik.</p>
       <div class="row"><span class="sep"></span><button data-a="q">Szybka bitwa</button><button class="main" data-a="f">Walcz osobiście</button></div>`, a => { closeModal(); r(a === 'q'); }));
-    if (quick) { autoBattle(b); await battleResult(b, hs); } else await interactiveBattle(b, hs, cfg);
+    if (quick) { autoBattle(b); await battleResult(b, hs); } else await interactiveBattle(b, hs, cfg, duel);
   }
   return { winner: b.winner, survivors: [survivors(b, 0), survivors(b, 1)], lost: [lostValue(b, 0), lostValue(b, 1)], sides: b.sides.map(s => ({ goldGain: s.goldGain, strike: s.strike, mana: s.hero ? s.mana : undefined })), fled: b.fled };
 }
-function interactiveBattle(b, hs, cfg) {
+function interactiveBattle(b, hs, cfg, duel) {
   return new Promise(async resolve => {
     const prev = screen;
-    BT = { b, hs, auto: false, pos: {}, anim: null, wait: null, flash: null, hover: null, bg: null, seed: cfg.seed, terrain: cfg.terrain || 'grass', hits: {}, parts: [], pose: {}, dying: null, hitDir: {}, fx: [] };
+    BT = { b, hs, duel, auto: false, pos: {}, anim: null, wait: null, flash: null, hover: null, bg: null, seed: cfg.seed, terrain: cfg.terrain || 'grass', hits: {}, parts: [], pose: {}, dying: null, hitDir: {}, fx: [] };
     b.stacks.forEach(s => BT.pos[s.id] = svis(s));
     screen = 'battle'; layout(); renderHud();
     const names = cfg.sides.map(s => s.hero?.name || (s.neutral ? 'Niezrzeszeni' : 'Garnizon'));
     say(`Bitwa${cfg.place ? ' o ' + cfg.place : ''}: ${names[0]} kontra ${names[1]}!`);
     if (b.walls) say(`Oblężenie! Mury trzeba najpierw rozwalić.${b.walls.towers > 1 ? ` Strzelają ${b.walls.towers} baszty.` : ''}${b.walls.moat ? ' Przed murem fosa — kto do niej wejdzie, staje i obrywa.' : ''}`);
     const tz = tacticsZone(b);
-    if (tz && tz.side === hs) { // faza taktyki: rozstawianie przed pierwszą rundą
-      BT.deploy = { sel: null, tz };
+    if (tz && (duel || tz.side === hs)) { // faza taktyki: rozstawianie przed pierwszą rundą
+      BT.hs = tz.side; BT.deploy = { sel: null, tz };
       say(`Taktyka: rozstaw oddziały w ${tz.cols} pierwszych kolumnach (stuknij oddział, potem pole). Potem „Do boju!”.`);
       renderDeployPanel();
       await new Promise(r => BT.deploy.done = r);
@@ -935,10 +1019,10 @@ function interactiveBattle(b, hs, cfg) {
     } else if (tz) say('Rywal ma lepszą Taktykę i rozstawił oddziały przed bitwą.');
     if (innerHeight > innerWidth && innerWidth < 640) say('Wskazówka: obróć telefon poziomo — pole bitwy będzie dwa razy większe.');
     while (!b.over) {
+      const s = b.active; if (duel) BT.hs = s.side; // steruje ten, czyj oddział ma ruch
       renderBattlePanel();
-      const s = b.active;
       let a;
-      if (s.side === hs && !BT.auto) a = await new Promise(r => BT.wait = r);
+      if (s.side === BT.hs && !BT.auto) a = await new Promise(r => BT.wait = r);
       else { await sleep(BT.auto ? 120 : 380); a = aiAct(b); }
       BT.wait = null;
       let ev;
@@ -973,14 +1057,14 @@ function renderBattlePanel() {
   const sd = b.sides[BT.hs], f = FMAP[sd.fid], mine = s.side === BT.hs;
   p.innerHTML = '';
   // kolejka: aktywny, reszta rundy, czekający (jak w HotA)
-  const bq = $('#bq'); bq.innerHTML = '';
-  const qItem = (st, now) => { const d = document.createElement('div'); d.className = 'q' + (now ? ' now' : ''); d.style.borderColor = st.side === BT.hs ? PAL.blue : PAL.red; d.title = st.u.name; d.append(icon(unitSprite(st.u, st.side === 1, 2), now ? 46 : 34)); const n = document.createElement('b'); n.textContent = st.count; d.append(n); bq.append(d); };
+  const bq = $('#bq'), duel0 = BT.duel; bq.innerHTML = '';
+  const qItem = (st, now) => { const d = document.createElement('div'); d.className = 'q' + (now ? ' now' : ''); d.style.borderColor = st.side === (duel0 ? 0 : BT.hs) ? PAL.blue : PAL.red; d.title = st.u.name; d.append(icon(unitSprite(st.u, st.side === 1, 2), now ? 46 : 34)); const n = document.createElement('b'); n.textContent = st.count; d.append(n); bq.append(d); };
   qItem(s, true);
   const rest = [...b.queue, ...b.waitq].filter(q => q.count > 0 && q !== s).slice(0, innerWidth < 520 ? 7 : 11);
   rest.forEach((q, i) => { if (i === b.queue.filter(z => z.count > 0 && z !== s).length && b.waitq.length) { const sp2 = document.createElement('i'); sp2.className = 'sep2'; bq.append(sp2); } qItem(q); });
   p.append(icon(unitSprite(s.u, s.side === 1, 2), 44));
   const info = document.createElement('div'); info.className = 'unitinfo';
-  info.innerHTML = `<b style="color:${mine ? 'var(--good)' : 'var(--bad)'}">${esc(s.u.name)} × ${s.count}</b> <i>${esc(specText(s.u))}</i><br>Atak ${s.u.att} · Obrona ${s.u.def} · Obrażenia ${s.u.min}–${s.u.max} · ♥ ${s.hpTop}/${s.u.hp} · szyb. ${s.u.spd}${s.u.shots ? ` · strzały ${s.shots}` : ''}`;
+  info.innerHTML = `${BT.duel ? `<b>Ruch: ${esc(G.players[sd.owner]?.name || '')}</b> · ` : ''}<b style="color:${mine ? 'var(--good)' : 'var(--bad)'}">${esc(s.u.name)} × ${s.count}</b> <i>${esc(specText(s.u))}</i><br>Atak ${s.u.att} · Obrona ${s.u.def} · Obrażenia ${s.u.min}–${s.u.max} · ♥ ${s.hpTop}/${s.u.hp} · szyb. ${s.u.spd}${s.u.shots ? ` · strzały ${s.shots}` : ''}`;
   p.append(info);
   const sp = document.createElement('span'); sp.className = 'sep'; p.append(sp);
   const btn = (label, fn, dis = false, cls = '', key = '') => { const x = document.createElement('button'); x.textContent = label; if (key) x.title = `Klawisz: ${key}`; x.onclick = fn; x.disabled = dis; if (cls) x.className = cls; p.append(x); };
@@ -991,7 +1075,7 @@ function renderBattlePanel() {
   if (sd.hero?.spells?.some(id => !SPELLN[id].adv)) btn(`📖 Czary (${sd.mana})`, spellBook, !can || sd.castRound === b.round, '', 'C');
   if (sd.hero) btn('Uciekaj', () => confirmFlee('retreat'), !can);
   if (sd.hero && b.sides[1 - BT.hs].hero) btn('Kapituluj', () => confirmFlee('surrender'), !can);
-  btn(BT.auto ? 'Ręcznie' : 'Auto', toggleAuto, false, '', 'A');
+  if (!BT.duel) btn(BT.auto ? 'Ręcznie' : 'Auto', toggleAuto, false, '', 'A');
   dirty = true;
 }
 
@@ -1263,12 +1347,13 @@ function show(path, prev) {
   if (GAME.includes(a)) {
     if (!G && !loadGame(SES) && !loadGame(AUTO)) return menu();
     if (!$('#modal').hidden) return at('mapa'); // awans albo koniec gry ma pierwszeństwo
-    const t = a === 'miasto' && G.towns.find(t => t.id === +b && t.owner === 0);
+    const t = a === 'miasto' && G.towns.find(t => t.id === +b && t.owner === G.me);
     if (t) townScreen(t, c); else if (a === 'krolestwo') kingdom(); else at('mapa');
     return;
   }
   if (G && inGame(prev)) saveGame(SES);
   leaveMap();
+  if (a === 'zapisy') return savesScreen(); if (a === 'gracze') { if (hot < 2) hot = 2; opp = Math.min(opp, 4 - hot); return playersScreen(); }
   if (a === 'kampania') { if (CAMPAIGN[b - 1] && b - 1 <= campDone()) { chosenLid = 0; missionBriefing(b - 1); } else campaignScreen(); }
   else if (a === 'odprawa') { if (FACTIONS.some(f => f.id === b) && b !== chosen) { chosen = b; chosenLid = 0; } briefing(); }
   else if (a === 'edytor') editorMenu(); else if (a === 'balans') balanceScreen(); else menu();

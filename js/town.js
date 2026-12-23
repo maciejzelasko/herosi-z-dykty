@@ -2,7 +2,7 @@
 import { mulberry } from './battle.js';
 import { BUILDINGS, ECON, FMAP, MACHINES, MARKET, PAL, RES as RESOURCES, UNITS, UPG, buildingDesc, buildingName, pick, resText, specText, unitCost, unitRes } from './data.js';
 import { dwellingSprite, guildSprite, marketSprite, smithSprite, specialSprite, townView, unitSprite } from './gfx.js';
-import { G, at, bindSlots, closeModal, esc, iconHTML, leaderCards, modal, rankingHTML, redraw, renderHud, renderPanel, say, sceneCache, sel, setSel, resetSlots, slotsHTML, tune } from './main.js';
+import { $, G, at, bindSlots, closeModal, esc, iconHTML, leaderCards, modal, rankingHTML, redraw, renderHud, renderPanel, say, sceneCache, sel, setSel, resetSlots, slotsHTML, tune } from './main.js';
 import { MAXH, build, buildCost, canBuild, heroInTown, income, missingReq, missingRes, passable, recruit, reveal, spawnHero, thingAt, upgCost, upgradeStack, weeklyGrowth } from './map.js';
 import { sfx } from './sfx.js';
 
@@ -92,7 +92,7 @@ export function townScreen(t, v) {
       if (k === 'sell' || k === 'buy') { const n = +a.split(':')[2], [sp, bp] = MARKET[id]; if (k === 'sell' && p.res[id] >= n) { p.res[id] -= n; p.gold += n * sp; } if (k === 'buy' && p.gold >= n * bp) { p.gold -= n * bp; p.res[id] += n; } }
       if (k === 'up') { const h = heroInTown(G, t), arm = id === 'h' ? h?.army : t.garrison; if (arm) upgradeStack(G, t, arm, +a.split(':')[2]); }
       const spot = heroInTown(G, t) ? gateSpot(t) : [t.x, t.y]; // miasto zajęte: nowy bohater staje przed bramą
-      if (k === 'hire' && spot && G.players[0].gold >= ECON.heroCost && G.heroes.filter(x => x.owner === 0).length < MAXH) { G.players[0].gold -= ECON.heroCost; setSel(spawnHero(G, G.players[0], { ...t, x: spot[0], y: spot[1] }, [{ uid: f.units[0].id, count: 10 }], +id, f.id)); reveal(G); say(`${sel.name} wraca do gry. „Nie ma ludzi niezastąpionych, są tylko nieprzepłaceni.”`); }
+      if (k === 'hire' && spot && G.players[G.me].gold >= ECON.heroCost && G.heroes.filter(x => x.owner === G.me).length < MAXH) { G.players[G.me].gold -= ECON.heroCost; setSel(spawnHero(G, G.players[G.me], { ...t, x: spot[0], y: spot[1] }, [{ uid: f.units[0].id, count: 10 }], +id, f.id)); reveal(G); say(`${sel.name} wraca do gry. „Nie ma ludzi niezastąpionych, są tylko nieprzepłaceni.”`); }
       if (k === 'close') { town = inTown = null; tune(); closeModal(); at('mapa'); renderHud(); renderPanel(); redraw(); resolve(); return; }
       renderHud(); renderPanel(); draw();
     };

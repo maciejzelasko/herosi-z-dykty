@@ -1,5 +1,5 @@
 // Mapa przygody: generowanie, tury, ekonomia, AI mapy. Bitwy przez hak G.hooks.battle (UI albo auto).
-import { SKILLS, SIZES, GRAAL, DIFF, UPG, FACTIONS, FMAP, UNITS, NEUTRAL, ECON, BUILDINGS, MINES, WEEKS, MSG, AGENCY, RES, RESN, SITES, SPELLS, ARTS, artById, artText, unitRes, pick, fmt, unitCost } from './data.js';
+import { SKILLS, SIZES, GRAAL, DIFF, UPG, FACTIONS, FMAP, UNITS, NEUTRAL, ECON, BUILDINGS, MINES, WEEKS, DILEMMAS, MSG, AGENCY, RES, RESN, SITES, SPELLS, ARTS, artById, artText, unitRes, pick, fmt, unitCost } from './data.js';
 import { mulberry, unitStats } from './battle.js';
 import { buyArmy } from './balance.js';
 import { makeLayout } from './layout.js';
@@ -17,25 +17,27 @@ export function addUnits(army, uid, count) {
   return true;
 }
 
-export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now() % 1e9, difficulty = 'normalny', size = 'srednia', goal = 'podboj', goalGold = 0, days = 0 }) {
+// poziom trudności z poprawkami misji: start gracza, dochód komputera, dzień, od którego atakuje stolice
+const level = G => ({ ...(DIFF[G.difficulty] || DIFF.normalny), ...G.tune });
+// rivals: kolejni gracze przy tym samym komputerze [{ fid, lid }]; tune: poprawki poziomu i mnożnik armii startowej (kampania)
+export function newGame({ humanFid, humanLid = 0, rivals = [], opponents = 2, seed = Date.now() % 1e9, difficulty = 'normalny', size = 'srednia', goal = 'podboj', goalGold = 0, goalTowns = 0, days = 0, tune }) {
   const SZ = SIZES[size] || SIZES.srednia; setSize(SZ.w, SZ.h); const K = MW * MH / (46 * 36); // liczby obiektów rosną z powierzchnią
   const r = mulberry(seed);
-  const others = FACTIONS.map(f => f.id).filter(id => id !== humanFid).sort(() => r() - 0.5).slice(0, opponents);
-  const D0 = DIFF[difficulty] || DIFF.normalny;
-  const G = { seed, r, difficulty, goal, goalGold, days, mw: MW, mh: MH, day: 1, tiles: new Uint8Array(MW * MH), blockedTiles: new Set(), objects: [], players: [], heroes: [], towns: [], nextId: 1, log: [], over: null, hooks: {} };
-  const players = [humanFid, ...others], L = makeLayout(MW, MH, players.length, r), corners = L.starts.map(z => [L.hubs[z].x, L.hubs[z].y]);
+  const others = FACTIONS.map(f => f.id).filter(id => id !== humanFid && !rivals.some(q => q.fid === id)).sort(() => r() - 0.5).slice(0, opponents);
+  const humans = 1 + rivals.length, G = { seed, r, difficulty, tune, goal, goalGold, goalTowns, days, me: 0, humans, mw: MW, mh: MH, day: 1, tiles: new Uint8Array(MW * MH), blockedTiles: new Set(), objects: [], players: [], heroes: [], towns: [], nextId: 1, log: [], over: null, hooks: {} }, D0 = level(G);
+  const players = [humanFid, ...rivals.map(q => q.fid), ...others], L = makeLayout(MW, MH, players.length, r), corners = L.starts.map(z => [L.hubs[z].x, L.hubs[z].y]);
   const T = G.tiles = L.T, set = (x, y, t) => { T[y * MW + x] = t; };
   // gracze, miasta, bohaterowie
   players.forEach((fid, i) => {
     const f = FMAP[fid], [x, y] = corners[i];
-    const p = { id: i, fid, human: i === 0, gold: Math.round(ECON.startGold * (i === 0 ? D0.start : 1)), res: Object.fromEntries(Object.entries(ECON.startRes).map(([k, v]) => [k, Math.round(v * (i === 0 ? D0.start : 1))])), obelisks: [], alive: true, color: PCOL[i], strike: false, name: i === 0 ? 'Ty' : f.short, lid: i === 0 ? humanLid : Math.floor(r() * f.leaders.length) };
+    const p = { id: i, fid, human: i < humans, gold: Math.round(ECON.startGold * (i < humans ? D0.start : 1)), res: Object.fromEntries(Object.entries(ECON.startRes).map(([k, v]) => [k, Math.round(v * (i < humans ? D0.start : 1))])), obelisks: [], alive: true, color: PCOL[i], strike: false, name: i >= humans ? f.short : humans > 1 ? 'Gracz ' + (i + 1) : 'Ty', lid: i === 0 ? humanLid : rivals[i - 1]?.lid ?? Math.floor(r() * f.leaders.length) };
     G.players.push(p);
     const town = { id: G.nextId++, owner: i, fid, x, y, name: f.capital, built: { d1: 1, tavern: 1 }, pool: {}, garrison: [], builtToday: false, spells: [1, 2, 3].flatMap(l => SPELLS.filter(q => q.level === l && !q.adv).sort(() => r() - 0.5).slice(0, l === 3 ? 1 : 2).map(q => q.id)) };
     for (const u of f.units.slice(0, 1)) town.pool[u.id] = u.growth;
     G.towns.push(town);
     townBlock(x, y).forEach(([bx, by]) => { G.blockedTiles.add(bx + ',' + by); });
     set(x, y, 1);
-    spawnHero(G, p, town, [{ uid: f.units[0].id, count: 18 }, { uid: f.units[1].id, count: 6 }], p.lid);
+    const k = p.human && tune?.army || 1; spawnHero(G, p, town, [{ uid: f.units[0].id, count: Math.round(18 * k) }, { uid: f.units[1].id, count: Math.round(6 * k) }], p.lid);
   });
   // miasta neutralne (jak w Heroes): do zdobycia, z garnizonem; pilnuje ich „gracz” bez tur
   const neutral = { id: players.length, fid: 'neutral', neutral: true, human: false, alive: false, gold: 0, res: { beton: 0, paliwo: 0, lajki: 0 }, color: '#c0cbdc', name: 'Niezależni' };
@@ -155,14 +157,17 @@ export function newGame({ humanFid, humanLid = 0, opponents = 2, seed = Date.now
   return G;
 }
 
-// mgła wojny (tylko dla gracza-człowieka): odkrywa okolice bohaterów, miast i kopalń
+// tura kolejnego gracza przy tym samym komputerze: każdy ma własną mgłę
+export function setMe(G, id) { (G.fogs ||= {})[G.me] = G.fog; G.me = id; G.fog = G.fogs[id] ||= new Uint8Array(MW * MH); reveal(G); }
+
+// mgła wojny gracza, który teraz gra: odkrywa okolice bohaterów, miast i kopalń
 export function revealAt(G, cx, cy, r) { for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (G.fog && x >= 0 && y >= 0 && x < MW && y < MH && (x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) G.fog[y * MW + x] = 1; }
 export function reveal(G) {
   if (!G.fog) return;
   const open = (cx, cy, r) => { for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (x >= 0 && y >= 0 && x < MW && y < MH && (x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1) G.fog[y * MW + x] = 1; };
-  for (const h of G.heroes) if (h.owner === 0) open(h.x, h.y, 5 + 2 * sk(h, 'zwiad'));
-  for (const t of G.towns) if (t.owner === 0) open(t.x, t.y, 6);
-  for (const o of G.objects) if (o.type === 'mine' && o.owner === 0) open(o.x, o.y, 2);
+  for (const h of G.heroes) if (h.owner === G.me) open(h.x, h.y, 5 + 2 * sk(h, 'zwiad'));
+  for (const t of G.towns) if (t.owner === G.me) open(t.x, t.y, 6);
+  for (const o of G.objects) if (o.type === 'mine' && o.owner === G.me) open(o.x, o.y, 2);
 }
 
 // straże: głównie neutralni (im dalej od stolic, tym wyższy poziom), czasem dezerterzy z frakcji
@@ -223,7 +228,7 @@ export function thingAt(G, x, y) {
 }
 
 export const sk = (h, id) => h?.skills?.[id] || 0;
-export const mpFull = (G, h) => Math.round(h.mpMax * (1 + 0.1 * sk(h, 'logi'))) + (G?.week?.id === 'konferencja' ? 3 : 0);
+export const mpFull = (G, h) => Math.round(h.mpMax * (1 + 0.1 * sk(h, 'logi'))) + ({ konferencja: 3, strajk: -2 }[G?.week?.id] || 0);
 // koszt wejścia na pole (jak w Heroes): droga 1, trawa 1,5, piasek 2; Znajomość Skrótów zmniejsza karę
 export const stepCost = (G, x, y, h) => { const c = ({ 1: 1, 2: 1, 5: 2 })[G.tiles[y * MW + x]] ?? 1.5; return 1 + (c - 1) * (1 - 0.25 * sk(h, 'sciezki')); };
 // awans: losowa cecha główna + wybór umiejętności (człowiek w oknie, AI losowo)
@@ -294,17 +299,20 @@ export function income(G, p) {
   return Math.round(g * (FMAP[p.fid].mods.income || 1) * (G.week?.id === 'podatek' ? 0.8 : 1));
 }
 
+// wiadomość dla gracza, który może akurat nie siedzieć przy komputerze: wtedy czeka na jego turę
+function news(G, p, text) { if (p.id === G.me) msg(G, text); else (p.news ||= []).push(text); }
 function msg(G, text) { G.log.push({ day: G.day, text }); G.hooks.msg?.(text); }
 
 export function newDay(G) {
   G.day++;
   for (const p of G.players) if (p.alive) {
-    let inc = Math.round(income(G, p) * (p.human ? 1 : (DIFF[G.difficulty] || DIFF.normalny).ai));
-    if (p.strike) { inc = Math.round(inc / 2); p.strike = false; if (p.human) msg(G, 'Strajk! Połowa dochodu poszła na transparenty.'); }
+    let inc = Math.round(income(G, p) * (p.human ? 1 : level(G).ai));
+    if (p.strike) { inc = Math.round(inc / 2); p.strike = false; if (p.human) news(G, p, 'Strajk! Połowa dochodu poszła na transparenty.'); }
     p.gold += inc;
     for (const [k, n] of Object.entries(resIncome(G, p))) p.res[k] = (p.res[k] || 0) + n;
   }
-  if (G.goal === 'bogactwo' && G.players[0].alive && G.players[0].gold >= (G.goalGold || 50000)) G.over = 'win';
+  for (const p of G.players.slice(0, G.humans)) if (p.alive && !G.over && ((G.goal === 'bogactwo' && p.gold >= (G.goalGold || 50000))
+    || (G.goal === 'miasta' && G.towns.filter(t => t.owner === p.id).length >= G.goalTowns) || (G.goal === 'przetrwaj' && G.day > G.days))) { G.over = 'win'; G.winner = p.id; }
   if ((G.day - 1) % 7 === 0) { // nowy tydzień: wydarzenie z efektem
     let ev = WEEKS[Math.floor(G.r() * WEEKS.length)];
     if (G.r() < 0.3) { const pool = FACTIONS.flatMap(f => f.units.filter(u => u.tier <= 3)), u = pool[Math.floor(G.r() * pool.length)]; ev = { id: 'jednostka', uid: u.id, name: `Tydzień: ${u.name}`, desc: `Moda na ${u.name}: podwójny przyrost tej jednostki w miastach, które mają jej siedlisko.` }; }
@@ -314,6 +322,7 @@ export function newDay(G) {
       if (ev.id === 'paliwo') p.res.paliwo += 4;
       if (ev.id === 'paski') p.res.lajki += 4;
       if (ev.id === 'beton') p.res.beton += 8;
+      if (ev.id === 'dotacja') p.gold += 1500;
     }
     for (const o of G.objects) if (o.type === 'monster') o.guard.army[0].count = Math.ceil(o.guard.army[0].count * 1.1); // bandy rosną co tydzień
     if (G.day > 1 && (G.day - 1) % 28 === 0) { // nowy miesiąc
@@ -321,17 +330,33 @@ export function newDay(G) {
       ev = { ...ev, month: M }; G.month = M;
       if (M.id === 'golebie') for (let i = 0; i < Math.round(6 * MW * MH / 1008); i++) { const x = 1 + Math.floor(G.r() * (MW - 2)), y = 1 + Math.floor(G.r() * (MH - 2)); if (passable(G, x, y) && !thingAt(G, x, y) && !G.towns.some(t => Math.abs(t.x - x) + Math.abs(t.y - y) < 4)) G.objects.push({ id: G.nextId++, x, y, type: 'monster', guard: { fid: 'neutral', army: [{ uid: 'golebie', count: 20 + G.day }] } }); }
     }
-    if (ev.id === 'debata') for (const o of G.objects) if (o.type === 'monster') o.guard.army[0].count = Math.round(o.guard.army[0].count * 1.25);
+    if (ev.id === 'debata' || ev.id === 'grzyby') for (const o of G.objects) if (o.type === 'monster') o.guard.army[0].count = Math.max(1, Math.round(o.guard.army[0].count * (ev.id === 'debata' ? 1.25 : 0.8)));
+    if (ev.id === 'sondaz') for (const h of G.heroes) gainXp(G, h, 400);
     for (const o of G.objects) if (o.type === 'site' && (o.site === 'dotacje' || o.site === 'mlyn')) o.taken = false;
-    for (const t of G.towns) for (const u of FMAP[t.fid].units) if (t.built['d' + u.tier]) t.pool[u.id] = (t.pool[u.id] || 0) + Math.round(weeklyGrowth(t, u) * (ev.id === 'kielbasa' && u.tier === 1 ? 1.5 : 1) * (ev.uid === u.id ? 2 : 1) * (ev.month?.id === 'zaraza' ? 0.5 : ev.month?.id === 'wyz' ? 1.5 : 1));
+    for (const t of G.towns) for (const u of FMAP[t.fid].units) if (t.built['d' + u.tier]) t.pool[u.id] = (t.pool[u.id] || 0) + Math.round(weeklyGrowth(t, u) * ((ev.id === 'kielbasa' && u.tier === 1) || (ev.id === 'nabor' && u.tier >= 5) ? 1.5 : 1) * (ev.uid === u.id ? 2 : 1) * (ev.month?.id === 'zaraza' ? 0.5 : ev.month?.id === 'wyz' ? 1.5 : 1));
     for (const o of G.objects) if (o.type === 'agency') o.stock += UNITS[o.uid].growth;
     msg(G, `${ev.name}! ${ev.desc} W miastach nowi rekruci.`);
     G.hooks.week?.(ev);
   }
   for (const h of G.heroes) { h.mp = mpFull(G, h); h.mana = Math.min(h.maxMana, h.mana + 2 + 2 * sk(h, 'mistyka')); }
+  if (G.day % 7 === 4) for (const p of G.players) if (p.human && p.alive) p.dilemma = pick(DILEMMAS.filter(q => q.id !== p.lastDilemma), G.r).id; // w połowie tygodnia ktoś dzwoni
   reveal(G);
   for (const t of G.towns) t.builtToday = false;
   if (G.days && G.day > G.days && !G.over) G.over = 'lose'; // misja z terminem
+}
+
+// dylemat tygodnia: czy gracza stać na wybór i co on zmienia (skarbiec, najlepszy bohater, garnizon pierwszego miasta)
+export const canChoose = (p, o) => p.gold + (o.gold || 0) >= 0 && Object.entries(o.res || {}).every(([k, n]) => (p.res[k] || 0) + n >= 0);
+export function choose(G, p, o) {
+  if (!canChoose(p, o)) return false;
+  const h = G.heroes.filter(h => h.owner === p.id).sort((a, b) => b.level - a.level)[0], t = G.towns.find(t => t.owner === p.id);
+  p.lastDilemma = p.dilemma; p.dilemma = null; p.gold += o.gold || 0;
+  for (const [k, n] of Object.entries(o.res || {})) p.res[k] = (p.res[k] || 0) + n;
+  if (h && o.xp) gainXp(G, h, o.xp);
+  if (h && o.mp) h.mp = Math.max(0, h.mp + o.mp);
+  if (h) for (const k of ['morale', 'luck']) if (o[k]) (h.tmp ||= {})[k] = o[k];
+  if (t && o.recruits) { const u = FMAP[t.fid].units[0]; t.pool[u.id] = (t.pool[u.id] || 0) + o.recruits; }
+  return true;
 }
 
 export const weeklyGrowth = (t, u) => Math.round(u.growth * (t.built.horde && u.tier <= 2 ? 1.5 : 1));
@@ -396,7 +421,7 @@ export function dig(G, h) {
   if (G.grail && !G.grail.found && h.x === G.grail.x && h.y === G.grail.y) {
     G.grail.found = true; G.players[h.owner].gold += 5000;
     applyArt(h, GRAAL);
-    if (G.goal === 'graal' && G.players[h.owner].human) G.over = 'win';
+    if (G.goal === 'graal' && G.players[h.owner].human) { G.over = 'win'; G.winner = h.owner; }
     return 'skarb';
   }
   (G.holes ||= []).push([h.x, h.y]);
@@ -437,8 +462,8 @@ function checkElim(G) {
     msg(G, `${FMAP[p.fid].name} znika z mapy politycznej. Elektorat szuka nowej partii.`);
   }
   const alive = G.players.filter(p => p.alive);
-  if (!G.players[0].alive) G.over = 'lose';
-  else if (alive.length === 1) G.over = 'win';
+  if (!G.players.slice(0, G.humans).some(p => p.alive)) G.over = 'lose';
+  else if (alive.length === 1) { G.over = 'win'; G.winner = alive[0].id; }
 }
 
 async function fight(G, h, def) {
@@ -473,16 +498,17 @@ async function fight(G, h, def) {
     const p = G.players[hero.owner];
     if (res.fled.kind === 'surrender') {
       const cost = Math.min(p.gold, Math.round(armyValue(army) * 0.5)), t = G.towns.find(t => t.owner === hero.owner && !heroInTown(G, t));
-      if (t) { p.gold -= cost; leaveBoat(G, hero); hero.army = army; hero.x = t.x; hero.y = t.y; hero.saved = true; if (p.human) msg(G, `${hero.name} kapituluje za ${cost} zł i wraca do miasta ${t.name} z armią.`); return; }
+      if (t) { p.gold -= cost; leaveBoat(G, hero); hero.army = army; hero.x = t.x; hero.y = t.y; hero.saved = true; if (p.human) news(G, p, `${hero.name} kapituluje za ${cost} zł i wraca do miasta ${t.name} z armią.`); return; }
     }
     killHero(G, hero); hero.saved = true;
-    if (p.human) msg(G, `${hero.name} wycofuje się z polityki. Do najęcia ponownie w karczmie.`);
+    if (p.human) news(G, p, `${hero.name} wycofuje się z polityki. Do najęcia ponownie w karczmie.`);
   };
   if (res.fled?.side === 0) { flee(h, res.survivors[0]); checkElim(G); return false; }
   if (res.fled?.side === 1 && defHero) flee(defHero, res.survivors[1]);
   h.army = res.survivors[0];
   if (res.winner === 0) {
     gainXp(G, h, res.lost[1] / 8);
+    if (defHero && !defHero.saved && G.players[defHero.owner].human) news(G, G.players[defHero.owner], `${defHero.name} przegrywa z: ${h.name}.`);
     if (def.kind === 'hero' && !def.obj.saved) killHero(G, def.obj);
     if (def.kind === 'town') { const inside = heroInTown(G, def.obj); if (inside && !inside.saved) killHero(G, inside); def.obj.garrison = []; }
     if (defHero) delete defHero.saved;
@@ -519,7 +545,7 @@ export async function interact(G, h, th) {
     const prev = G.players[t.owner];
     t.owner = h.owner; h.x = t.x; h.y = t.y;
     msg(G, fmt(pick(MSG.town, G.r), { who, what: t.name }));
-    if (prev.human) msg(G, 'Tracisz miasto! Ratusz przechodzi pod zarząd komisaryczny.');
+    if (prev.human) news(G, prev, `Tracisz miasto ${t.name}! Ratusz przechodzi pod zarząd komisaryczny.`);
     checkElim(G);
     return true;
   }
@@ -644,7 +670,8 @@ export async function interact(G, h, th) {
   if (o.type === 'mine') {
     if (o.owner !== h.owner) {
       const name = MINES.find(m => m.id === o.mine).name;
-      if (p.human || o.owner === 0) msg(G, fmt(pick(MSG.mine, G.r), { who, what: name }));
+      const txt = fmt(pick(MSG.mine, G.r), { who, what: name }), prev = G.players[o.owner];
+      if (p.human) msg(G, txt); if (prev?.human) news(G, prev, p.human ? `${p.name} przejmuje: ${name}.` : txt);
       o.owner = h.owner;
     }
     return false; // kopalnia blokuje pole, bohater zostaje obok
@@ -659,10 +686,11 @@ export async function walk(G, h, path, onStep) {
     if (!G.heroes.includes(h) || G.over) return;
     if (h.mp < c) return true;
     const th = thingAt(G, st.x, st.y), from = { x: h.x, y: h.y }; // skąd szedł: do animacji kroku
+    if (th && G.players[h.owner].human) G.hooks.before?.(); // zapis tuż przed spotkaniem: odświeżenie w bitwie wraca tutaj
     h.mp -= c;
-    if (h.boat && !th && !isWater(G, st.x, st.y)) { leaveBoat(G, h); h.x = st.x; h.y = st.y; h.mp = 0; if (h.owner === 0) reveal(G); await onStep?.(h, from); return; } // zejście na ląd kończy ruch
+    if (h.boat && !th && !isWater(G, st.x, st.y)) { leaveBoat(G, h); h.x = st.x; h.y = st.y; h.mp = 0; if (h.owner === G.me) reveal(G); await onStep?.(h, from); return; } // zejście na ląd kończy ruch
     if (th) { await interact(G, h, th); await onStep?.(h, from); return; }
-    h.x = st.x; h.y = st.y; if (h.owner === 0) reveal(G);
+    h.x = st.x; h.y = st.y; if (h.owner === G.me) reveal(G);
     await onStep?.(h, from);
   }
 }
@@ -785,7 +813,7 @@ export async function aiTurn(G, p, onStep) {
       const main = G.heroes.filter(q => q.owner === p.id && q !== h && !q.boat && !h.boat).sort((a, b) => force(b) - force(a))[0];
       if (main && force(main) > force(h)) { const v = armyValue(spare(h)); if (v > 2000) consider(main.x, main.y, v * 0.6, { kind: 'hero', obj: main }); } // wojsko dla głównego bohatera
       for (const t of G.towns) {
-        if (t.owner !== p.id) { if (townDefense(G, t) * 1.3 < my && (G.day >= (DIFF[G.difficulty] || DIFF.normalny).rush || G.players[t.owner].neutral)) consider(t.x, t.y, 25000, { kind: 'town', obj: t }); } // stolice graczy dopiero od 2. tygodnia
+        if (t.owner !== p.id) { if (townDefense(G, t) * 1.3 < my && (G.day >= level(G).rush || G.players[t.owner].neutral)) consider(t.x, t.y, 25000, { kind: 'town', obj: t }); } // stolice graczy dopiero od 2. tygodnia
         else if (!heroInTown(G, t)) { // wróć po rekrutów, jeśli jest za co ich kupić
           const can = Object.entries(t.pool).reduce((v, [uid, n]) => v + n * unitCost(UNITS[uid]), 0);
           const worth = Math.min(can, p.gold) + armyValue(t.garrison), foe = T.onTown(t), n = D.get(t.y * MW + t.x);

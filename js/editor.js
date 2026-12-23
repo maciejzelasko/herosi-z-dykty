@@ -1,6 +1,6 @@
 // Edytor map: malowanie terenu i stawianie obiektów na wygenerowanej mapie. Stan gry żyje w main.js.
 import { ARTS, FMAP, MINES, RES as RESOURCES, SITES } from './data.js';
-import { G, SES, at, bakeTerrain, chosen, chosenLid, closeModal, diff, enterGame, esc, goal, loadGame, menu, modal, msize, opp, redraw, refreshMini, renderHud, renderPanel, saveGame, saveInfo, say, setGame, setSel } from './main.js';
+import { $, G, SES, at, bakeTerrain, chosen, chosenLid, closeModal, diff, enterGame, esc, goal, loadGame, menu, modal, msize, opp, redraw, refreshMini, renderHud, renderPanel, saveGame, saveInfo, say, setGame, setSel } from './main.js';
 import { MH, MW, NEUTRAL_NAMES, PASS, addNeutralTown, makeGuard, newGame, passable, placeTown, reveal, townBlock } from './map.js';
 
 export const MAPKEY = 'herosi-mapa', LAND = [...PASS];
@@ -120,7 +120,7 @@ async function edPlay(fromSave) {
   const bad = edUnreach();
   if (bad.length && (await G.hooks.choose('Mapa ma wyspy bez drogi', `Lądem nie dojdziesz do: ${bad.map(t => t.name).join(', ')}. Bez stoczni i łodzi mogą być nie do zdobycia.`, ['Graj mimo to', 'Wróć do edycji'])) !== 0) { if (fromSave) { at('edytor/mapa'); ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); } return; }
   ED = null; at('mapa'); G.fog = new Uint8Array(MW * MH); reveal(G); saveGame(SES);
-  setSel(G.heroes.find(h => h.owner === 0)); renderHud(); renderPanel(); redraw();
+  setSel(G.heroes.find(h => h.owner === G.me)); renderHud(); renderPanel(); redraw();
   say('Gra na twojej mapie. Kartograf życzy powodzenia.');
 }
 export const closeEditor = () => { ED = null; };

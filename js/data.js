@@ -630,22 +630,33 @@ export const MACHINES = {
 };
 // rozmiar mapy i warunki zwycięstwa
 export const SIZES = { mala: { name: 'Mała', w: 36, h: 28 }, srednia: { name: 'Średnia', w: 46, h: 36 }, duza: { name: 'Duża', w: 60, h: 46 } };
-export const GOALS = { podboj: { name: 'Podbój', desc: 'Zdobądź stolice wszystkich rywali.' }, graal: { name: 'Złoty Kontrakt', desc: 'Znajdź Złoty Kontrakt Rządowy (obeliski + kopanie) albo podbij wszystkich.' }, bogactwo: { name: 'Bogactwo', desc: 'Zgromadź 50 000 zł w skarbcu albo podbij wszystkich.' } };
-export const goalDesc = (g, m = {}) => (g === 'bogactwo' && m.gold ? `Zgromadź ${m.gold} zł w skarbcu albo podbij wszystkich.` : GOALS[g].desc) + (m.days ? ` Termin: ${m.days} dni, potem przegrywasz.` : '');
+export const GOALS = { podboj: { name: 'Podbój', desc: 'Zdobądź stolice wszystkich rywali.' }, graal: { name: 'Złoty Kontrakt', desc: 'Znajdź Złoty Kontrakt Rządowy (obeliski + kopanie) albo podbij wszystkich.' }, bogactwo: { name: 'Bogactwo', desc: 'Zgromadź 50 000 zł w skarbcu albo podbij wszystkich.' },
+  miasta: { name: 'Większość', desc: 'Zdobądź większość miast w kraju.', camp: true }, przetrwaj: { name: 'Przetrwanie', desc: 'Utrzymaj się przy władzy do końca terminu.', camp: true } }; // camp: tylko w kampanii
+export const goalDesc = (g, m = {}) => g === 'przetrwaj' ? `Utrzymaj się przez ${m.days} dni: nie strać wszystkich miast i bohaterów. Możesz też podbić wszystkich.` : (g === 'miasta' ? `Miej ${m.towns} miast na koniec dnia (swoje też się liczą) albo podbij wszystkich.` : g === 'bogactwo' && m.gold ? `Zgromadź ${m.gold} zł w skarbcu albo podbij wszystkich.` : GOALS[g].desc) + (m.days ? ` Termin: ${m.days} dni, potem przegrywasz.` : '');
 // Kampania: misje po kolei, stałe mapy (seed), fabuła przed i po
+// tune: trudność zmierzona grą komputera za gracza (odsetek wygranych od 100% w pierwszej misji do ok. 60–80% w dużych)
 export const CAMPAIGN = [
-  { name: 'Pierwszy Wiec', fid: 'kod', size: 'mala', opponents: 1, difficulty: 'latwy', goal: 'podboj', seed: 1101,
+  { name: 'Pierwszy Wiec', fid: 'kod', size: 'mala', opponents: 1, difficulty: 'latwy', goal: 'podboj', seed: 1101, tune: { ai: 0.7, army: 1.5, rush: 21 },
     story: 'Mała gmina, jeden rywal i megafon pożyczony od sąsiada. Komitet musi pokazać, że umie coś więcej niż stać z transparentem. Zdobądź stolicę konkurencji, zanim lokalna gazeta napisze, że was nie ma.',
     outro: 'Gmina zdobyta. Wójt obiecuje, że „przemyśli swoje stanowisko”. Media piszą o „nowej sile”, choć na wiecu było czternaście osób.' },
   { name: 'Interes Życia', fid: 'janusz', size: 'srednia', opponents: 2, difficulty: 'normalny', goal: 'bogactwo', gold: 50000, days: 42, seed: 2202,
     story: 'Prezes Janusz dostał cynk: kto w sześć tygodni zbierze 50 000 zł, ten kupi powiat razem z radą. Na jeziorach podobno leżą paczki bez nadawcy, a na wyspach kopalnie bez właściciela.',
     outro: 'Kasa jest, faktury się zgadzają (prawie). Powiat przechodzi na leasing, a rada dostaje firmowe polary.' },
-  { name: 'Prawda Jest pod Ziemią', fid: 'folia', size: 'srednia', opponents: 2, difficulty: 'normalny', goal: 'graal', days: 84, seed: 3303,
+  { name: 'Prawda Jest pod Ziemią', fid: 'folia', size: 'srednia', opponents: 2, difficulty: 'normalny', goal: 'graal', days: 84, seed: 3303, tune: { start: 1.3, ai: 0.85, army: 1.5, rush: 16 },
     story: 'Wahadełko wskazało: gdzieś w tej krainie zakopano Złoty Kontrakt Rządowy. Obejdź obeliski, złóż mapę i wykop teczkę, zanim zrobią to „oni”. Masz dwanaście tygodni.',
     outro: 'Teczka wykopana. W środku: kontrakt na wszystko i instrukcja obsługi 5G po chińsku. Foliarze ogłaszają, że „od początku mieli rację”.' },
-  { name: 'Wielka Koalicja', fid: 'euro', size: 'duza', opponents: 3, difficulty: 'trudny', goal: 'podboj', seed: 4409,
+  { name: 'Wielka Koalicja', fid: 'euro', size: 'duza', opponents: 3, difficulty: 'trudny', goal: 'podboj', seed: 4409, tune: { start: 1.5, ai: 0.75, army: 2.5, rush: 18 },
     story: 'Wybory totalne: trzech rywali, wielki kraj i dotacje, które trzeba rozdać szybciej, niż przyjdzie audyt. Zdobądź wszystkie stolice. Bruksela patrzy.',
-    outro: 'Kraj zjednoczony pod jedną flagą z gwiazdkami. Pierwsza decyzja nowej władzy: norma krzywizny ogórka dla całej mapy. Koniec kampanii!' },
+    outro: 'Kraj zjednoczony pod jedną flagą z gwiazdkami. Pierwsza decyzja nowej władzy: norma krzywizny ogórka dla całej mapy. W remizach już szepczą, że tak tego nie zostawią.' },
+  { name: 'Oblężona Remiza', fid: 'front', size: 'mala', opponents: 2, difficulty: 'normalny', goal: 'przetrwaj', days: 35, seed: 5507,
+    story: 'Dwie partie naraz uznały, że remiza stoi na „ich” terenie. Wójt obiecał odsiecz za pięć tygodni, bo ma urlop. Zamknij bramę, postaw mury i wytrzymaj, aż wróci z Chorwacji.',
+    outro: 'Wójt wrócił opalony i pogratulował sam sobie. Remiza stoi, gaśnice puste, honor pełny.' },
+  { name: 'Większość Kwalifikowana', fid: 'fem', size: 'srednia', opponents: 2, difficulty: 'trudny', goal: 'miasta', towns: 5, days: 70, seed: 6606,
+    story: 'Referendum rozstrzygnie liczba ratuszy z odpowiednim transparentem. Potrzeba pięciu. Miasteczka neutralne czekają, aż ktoś w końcu zapyta je o zdanie.',
+    outro: 'Pięć ratuszy, jedna uchwała i batucada pod każdym oknem. Protokół napisano wyłącznie feminatywami.' },
+  { name: 'Ostatnia Kadencja', fid: 'pis', size: 'duza', opponents: 3, difficulty: 'trudny', goal: 'podboj', seed: 7704, tune: { start: 1.2, ai: 0.85, army: 2, rush: 16 },
+    story: 'Wszyscy się zjednoczyli, żeby się pokłócić. Trzech rywali, jeden fotel i karczma, która nie zamyka się przed świtem. Po tej kampanii nie będzie już żadnej (do następnej).',
+    outro: 'Kraj przejęty, tablice wymienione, fotel wygodny. Za oknem już ktoś zbiera podpisy pod referendum. Koniec kampanii!' },
 ];
 // Bazar: ceny w złocie (sprzedaż / kupno)
 export const MARKET = { beton: [50, 200], paliwo: [120, 500], lajki: [150, 600] };
@@ -705,6 +716,21 @@ export const WEEKS = [
   { id: 'konferencja', name: 'Tydzień Konferencji bez Pytań', desc: 'Nikt nie zadaje pytań, więc wszyscy szybciej chodzą: +3 ruchu bohaterów.' },
   { id: 'podatek', name: 'Tydzień Nowego Podatku', desc: 'Nowa danina „solidarnościowa”: dochód złota −20% przez tydzień.' },
   { id: 'beton', name: 'Tydzień Betonowania Rynków', desc: 'Wycięto drzewa i wylano beton: każdy dostaje 8 🧱.' },
+  { id: 'strajk', name: 'Tydzień Strajku Włoskiego', desc: 'Wszystko zgodnie z przepisami, czyli wolniej: −2 ruchu bohaterów.' },
+  { id: 'dotacja', name: 'Tydzień Zaliczki z Unii', desc: 'Przelew przyszedł, rozliczenie za pięć lat: każdy dostaje 1500 zł.' },
+  { id: 'grzyby', name: 'Tydzień Grzybobrania', desc: 'Bandy poszły do lasu i nie wszyscy wrócili: są mniejsze o 20%.' },
+  { id: 'nabor', name: 'Tydzień Naboru bez Konkursu', desc: 'Stanowiska dla najlepszych szwagrów: +50% przyrostu jednostek 5. i 6. poziomu.' },
+  { id: 'sondaz', name: 'Tydzień Sondaży Telefonicznych', desc: 'Dzwonią w porze obiadu, ale każdy bohater czegoś się uczy: +400 doświadczenia.' },
+];
+// Dylematy tygodnia: czwartego dnia tygodnia ktoś dzwoni. Skutki: gold, res, xp i ruch najlepszego bohatera, morale/szczęście do bitwy, recruits: rekruci 1. poziomu
+export const DILEMMAS = [
+  { id: 'lobbysta', name: 'Telefon od lobbysty', text: '„Mamy ustawę, wystarczy podpisać. Koperta leży pod wycieraczką”.', opts: [{ txt: 'Podpisuję (+1200 zł, −1 morale)', gold: 1200, morale: -1, out: 'Ustawa przeszła. Wycieraczka też.' }, { txt: 'Nagrywam rozmowę (+500 doświadczenia)', xp: 500, out: 'Nagranie ma sto tysięcy wyświetleń. Lobbysta ma nowy numer.' }] },
+  { id: 'rolnicy', name: 'Ciągniki na rondzie', text: 'Rolnicy zablokowali rondo i dowieźli obornik. Chcą rozmawiać.', opts: [{ txt: 'Dopłata (−800 zł, +12 rekrutów)', gold: -800, recruits: 12, out: 'Blokada rozjechana. Część kierowców została na etacie.' }, { txt: 'Objazd przez las (−4 ruchu)', mp: -4, out: 'GPS poprowadził przez cmentarz i dwa podwórka.' }] },
+  { id: 'telewizja', name: 'Zaproszenie do studia', text: 'Stacja zaprasza na debatę. Prowadzący już ma nagłówek.', opts: [{ txt: 'Idę (+700 doświadczenia, −1 szczęścia)', xp: 700, luck: -1, out: 'Wypadło nieźle, tylko mikrofon był włączony także po programie.' }, { txt: 'Wysyłam rzecznika (+3 👍)', res: { lajki: 3 }, out: 'Rzecznik mówił godzinę i nie powiedział nic. Sukces.' }] },
+  { id: 'cement', name: 'Nadwyżka na budowie', text: 'Szwagier pyta, czy nie wziąć „paru worków, bo i tak się zmarnuje”.', opts: [{ txt: 'Bierzemy (+7 🧱, −1 morale)', res: { beton: 7 }, morale: -1, out: 'Budowa opóźniona o rok. Taras szwagra gotowy.' }, { txt: 'Sprzedaję na boku (+900 zł, −1 szczęścia)', gold: 900, luck: -1, out: 'Kupił je inspektor nadzoru.' }] },
+  { id: 'wolontariusze', name: 'Autokar wolontariuszy', text: 'Pod sztabem stoi autokar ludzi, którzy „przyszli za ideą i zupą”.', opts: [{ txt: 'Zupa dla wszystkich (−500 zł, +15 rekrutów)', gold: -500, recruits: 15, out: 'Idea wystygła, zupa była gorąca.' }, { txt: 'Selfie i do widzenia (+2 👍)', res: { lajki: 2 }, out: 'Autokar odjechał do konkurencji, ale zdjęcie wyszło.' }] },
+  { id: 'coach', name: 'Trener motywacyjny', text: '„Zamień porażkę w trampolinę! Pierwsza sesja gratis, druga za dziewięćset”.', opts: [{ txt: 'Druga sesja (−900 zł, +1 morale i szczęście)', gold: -900, morale: 1, luck: 1, out: 'Ekipa krzyczy „MOC!”. Sąsiedzi krzyczą co innego.' }, { txt: 'Dziękuję, wolę biegać (+4 ruchu)', mp: 4, out: 'Bohater uciekał przed trenerem dwa kilometry.' }] },
+  { id: 'cpn', name: 'Cysterna bez papierów', text: 'Na bocznicy stoi cysterna. Kierowca mówi, że „ona tu zawsze stała”.', opts: [{ txt: 'Tankujemy (+3 ⛽, −1 szczęścia)', res: { paliwo: 3 }, luck: -1, out: 'Paliwo pachnie rzepakiem, ale jedzie.' }, { txt: 'Zgłaszam (nagroda 600 zł)', gold: 600, out: 'Nagroda wypłacona po potrąceniu opłaty za zgłoszenie.' }] },
 ];
 
 export const MSG = {
