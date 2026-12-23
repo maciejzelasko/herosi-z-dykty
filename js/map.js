@@ -173,11 +173,14 @@ export function reveal(G) {
 }
 
 // straże: głównie neutralni (im dalej od stolic, tym wyższy poziom), czasem dezerterzy z frakcji
+const HORDE = 1.08; // podzielona banda jest słabsza od jednego dużego oddziału, więc liczniejsza (zmierzone próbnymi bitwami)
+// banda staje do bitwy w kilku oddziałach (jak w Heroes); po bitwie znów jest jedną grupą
+export const split = (army, id) => army.flatMap(a => { const k = Math.min(army.length > 1 ? 2 : 2 + id * 7 % 3, Math.ceil(a.count / 2)); return Array.from({ length: k }, (_, i) => ({ uid: a.uid, count: Math.floor((a.count + i) / k) })); });
 export function makeGuard(G, x, y, mul = 1, r = Math.random) {
   const near = Math.min(...G.towns.map(t => Math.max(Math.abs(t.x - x), Math.abs(t.y - y)))), lvl = Math.min(6, 1 + Math.floor(near / 4));
   const pool = r() < 0.75 ? NEUTRAL.units.filter(u => Math.abs(u.tier - lvl) <= 1) : [FACTIONS[Math.floor(r() * FACTIONS.length)].units[Math.min(5, lvl) - 1]];
   const u = pool[Math.floor(r() * pool.length)];
-  return { fid: u.fid, army: [{ uid: u.id, count: Math.max(2, Math.round(mul * (500 + near * 180) / unitCost(u))) }] };
+  return { fid: u.fid, army: [{ uid: u.id, count: Math.max(2, Math.round(mul * HORDE * (500 + near * 180) / unitCost(u))) }] };
 }
 function flood(G, sx, sy, water = false) {
   const seen = new Set([sy * MW + sx]), q = [[sx, sy]];
@@ -472,7 +475,7 @@ function checkElim(G) {
 async function fight(G, h, def) {
   const attSide = sideOf(G, h);
   let defSide, siege = null;
-  if (def.kind === 'obj') defSide = { fid: def.obj.guard.fid, hero: null, army: def.obj.guard.army, human: false, owner: -1, neutral: true };
+  if (def.kind === 'obj') defSide = { fid: def.obj.guard.fid, hero: null, army: split(def.obj.guard.army, def.obj.id), human: false, owner: -1, neutral: true };
   else if (def.kind === 'hero') defSide = sideOf(G, def.obj);
   else {
     const t = def.obj, inside = heroInTown(G, t);
@@ -587,9 +590,11 @@ export async function interact(G, h, th) {
     return false;
   }
   if (o.type === 'gold' || o.type === 'chest') {
-    p.gold += o.amount; G.objects.splice(G.objects.indexOf(o), 1);
-    if (o.type === 'chest') gainXp(G, h, 400);
-    if (p.human) msg(G, fmt(pick(MSG.gold, G.r), { n: o.amount }));
+    const xp = Math.round(o.amount * 0.015) * 50; // skrzynia: złoto albo doświadczenie; komputer bierze doświadczenie, gdy ma z czego żyć
+    const learn = o.type === 'chest' && (p.human ? await G.hooks.choose?.('Skrzynia', 'W środku koperty. Można je zatrzymać albo rozdać ludziom i zyskać opinię dobrego gospodarza.', [`Zatrzymuję: ${o.amount} zł`, `Rozdaję: +${xp} doświadczenia`]) === 1 : p.gold > 6000);
+    G.objects.splice(G.objects.indexOf(o), 1);
+    if (learn) { gainXp(G, h, xp); if (p.human) msg(G, `Koperty rozdane: ${h.name} zyskuje ${xp} doświadczenia.`); }
+    else { p.gold += o.amount; if (p.human) msg(G, fmt(pick(MSG.gold, G.r), { n: o.amount })); }
     h.x = o.x; h.y = o.y; return true;
   }
   if (o.type === 'bank') {
@@ -699,7 +704,7 @@ export async function walk(G, h, path, onStep) {
 }
 
 // --- AI mapy ---
-function townDefense(G, t) {
+export function townDefense(G, t) {
   const inside = heroInTown(G, t);
   const g = inside || t.garrison.length ? armyValue(t.garrison) : armyValue(militia(G, t));
   return (g + (inside ? armyValue(inside.army) : 0)) * (t.built.walls ? 1.6 : 1);
@@ -721,7 +726,7 @@ function aiTown(G, p, t, recruitNow) {
 }
 // AI: ile wart jest obiekt dla bohatera (0 = nie warto)
 function objValue(G, p, h, o, my) {
-  if (o.guard && armyValue(o.guard.army) * 1.4 > my) return 0;
+  if (o.guard && armyValue(o.guard.army) * 1.25 > my) return 0;
   const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
   return (o.type === 'mine' ? (o.owner === p.id ? 0 : (mn.res ? mn.amount * RESN[mn.res].value : mn.income) * 12)
           : o.type === 'res' ? o.amount * RESN[o.res].value
@@ -751,7 +756,7 @@ function seaTarget(G, p, h, S, Dland, my) {
   return best;
 }
 // siła bohatera w polu: wartość armii z premią za atak i obronę
-const force = h => armyValue(h.army) * (1 + 0.04 * (h.att + h.def));
+export const force = h => armyValue(h.army) * (1 + 0.04 * (h.att + h.def));
 // pomocnik oddaje wojsko głównemu bohaterowi; zostaje mu garstka najtańszych (bohater nie chodzi bez armii)
 const spare = h => { const low = h.army.reduce((a, b) => unitCost(UNITS[b.uid]) < unitCost(UNITS[a.uid]) ? b : a, h.army[0]); return h.army.map(a => ({ uid: a.uid, count: a === low ? Math.max(0, a.count - 10) : a.count })).filter(a => a.count > 0); };
 function aiHandOver(from, to) {

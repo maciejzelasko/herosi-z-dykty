@@ -636,7 +636,7 @@ export const goalDesc = (g, m = {}) => g === 'przetrwaj' ? `Utrzymaj się przez 
 // Kampania: misje po kolei, stałe mapy (seed), fabuła przed i po
 // tune: trudność zmierzona grą komputera za gracza (odsetek wygranych od 100% w pierwszej misji do ok. 60–80% w dużych)
 export const CAMPAIGN = [
-  { name: 'Pierwszy Wiec', fid: 'kod', size: 'mala', opponents: 1, difficulty: 'latwy', goal: 'podboj', seed: 1101, tune: { ai: 0.7, army: 1.5, rush: 21 },
+  { name: 'Pierwszy Wiec', fid: 'kod', size: 'mala', opponents: 1, difficulty: 'latwy', goal: 'podboj', seed: 1101, tune: { ai: 0.55, army: 1.8, rush: 25 },
     story: 'Mała gmina, jeden rywal i megafon pożyczony od sąsiada. Komitet musi pokazać, że umie coś więcej niż stać z transparentem. Zdobądź stolicę konkurencji, zanim lokalna gazeta napisze, że was nie ma.',
     outro: 'Gmina zdobyta. Wójt obiecuje, że „przemyśli swoje stanowisko”. Media piszą o „nowej sile”, choć na wiecu było czternaście osób.' },
   { name: 'Interes Życia', fid: 'janusz', size: 'srednia', opponents: 2, difficulty: 'normalny', goal: 'bogactwo', gold: 50000, days: 42, seed: 2202,

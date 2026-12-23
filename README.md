@@ -52,6 +52,8 @@ Mapa: spacja lub E (koniec dnia), H (następny bohater), M (marsz po wyznaczonej
 - gra na zmianę dla 2–4 osób przy jednym komputerze: osobna mgła, zasłona między turami, wiadomości z tur innych, wspólnie rozgrywane bitwy
 - zapisy: trzy miejsca, autozapis z początku dnia i plik do przeniesienia gry na inne urządzenie; odświeżenie w bitwie wraca do chwili tuż przed nią
 - wydarzenia tygodnia i dylematy: czwartego dnia tygodnia ktoś dzwoni z propozycją (`DILEMMAS` w `js/data.js`)
+- bandy stają do bitwy w 2–4 oddziałach; w bitwie kursor na wrogu pokazuje jego zasięg, pole twojego ciosu, straty i odwet
+- na mapie kursor podaje ocenę zagrożenia dla wybranego bohatera, skrzynia daje wybór: złoto albo doświadczenie, a koniec dnia przypomina o bohaterze, który się nie ruszył
 - przed bitwą sondaż szans (do 15 próbnych rozgrywek), a po szybkiej bitwie z komputerem można ją rozegrać od nowa ręcznie
 - koniec gry: wykres siły wojsk dzień po dniu, punkty z tytułem i Galeria sław (`js/ending.js`, `js/score.js`)
 

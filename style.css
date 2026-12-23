@@ -3,8 +3,8 @@
   --accent: #feae34; --good: #63c74d; --bad: #e43b44;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.35 'Pixelify Sans', system-ui, sans-serif; overscroll-behavior: none; }
-h1, h2, h3 { font-family: 'Jacquard 12', 'Pixelify Sans', serif; font-weight: 400; margin: 0 0 .3em; color: var(--accent); letter-spacing: .02em; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.35 Rubik, 'Pixelify Sans', system-ui, sans-serif; overscroll-behavior: none; }
+h1, h2, h3 { font-family: Rubik, 'Jacquard 12', 'Pixelify Sans', serif; font-weight: 400; margin: 0 0 .3em; color: var(--accent); letter-spacing: .02em; }
 h1 { font-size: clamp(44px, 12vw, 84px); line-height: .9; }
 h2 { font-size: 36px; line-height: 1; }
 h3 { font-size: 26px; line-height: 1; }
@@ -31,7 +31,7 @@ footer { background: var(--panel); border-top: 2px solid var(--line); }
 
 .stack { display: flex; flex-direction: column; align-items: center; min-width: 46px; position: relative; font-size: 12px; }
 .stack canvas, canvas.ico { image-rendering: pixelated; width: 44px; height: 44px; }
-.stack .n { position: absolute; right: 0; bottom: 12px; background: #181425cc; padding: 0 3px; font-size: 13px; }
+.stack .n { position: absolute; right: 0; bottom: 10px; background: #181425; padding: 0 3px; font-size: 16px; font-weight: 700; line-height: 1.15; color: #fff; }
 .unitinfo { font-size: 13px; color: var(--muted); line-height: 1.25; }
 .unitinfo b { color: var(--text); font-weight: 600; }
 .sep { flex: 1; }
@@ -78,9 +78,9 @@ img.scene { display: block; width: 100%; max-width: 600px; margin: 0 auto 10px; 
 #bq .q { position: relative; width: 34px; height: 34px; border-bottom: 3px solid; image-rendering: pixelated; }
 #bq .q canvas { width: 100%; height: 100%; image-rendering: pixelated; }
 #bq .q.now { width: 46px; height: 46px; outline: 2px solid var(--accent); }
-#bq .q b { position: absolute; right: 0; bottom: 0; font-size: 11px; background: #181425cc; padding: 0 2px; }
+#bq .q b { position: absolute; right: 0; bottom: 0; font-size: 14px; font-weight: 700; line-height: 1.1; color: #fff; background: #181425; padding: 0 2px; }
 #bq .sep2 { width: 2px; background: var(--line); margin: 0 2px; }
-@media (max-width: 520px) { #bq .q { width: 24px; height: 24px; } #bq .q.now { width: 32px; height: 32px; } }
+@media (max-width: 520px) { #bq .q { width: 26px; height: 26px; } #bq .q b { font-size: 12px; } #bq .q.now { width: 32px; height: 32px; } }
 .ucard { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
 .ucard .uimg { border: 3px solid; background: #3e8948; padding: 4px; line-height: 0; }
 .ucard table { max-width: 320px; }
@@ -103,7 +103,7 @@ ul.abil { margin: 4px 0; padding-left: 20px; }
 .slot:hover { border-color: #8b9bb4; }
 .slot.on { border-color: #fee761; box-shadow: 0 0 0 2px #feae34; }
 .slot canvas.ico { width: 52px; height: 52px; }
-.slot .n { position: absolute; right: 1px; bottom: 1px; background: #181425dd; padding: 0 3px; font-size: 13px; }
+.slot .n { position: absolute; right: 1px; bottom: 1px; background: #181425; padding: 0 3px; font-size: 16px; font-weight: 700; line-height: 1.15; color: #fff; }
 .slotbar input[type=range] { min-width: 120px; }
 @media (max-width: 640px) { .slotlbl { width: 100%; } .slotrow { flex-wrap: wrap; } .slot { width: 44px; height: 44px; } .slot canvas.ico { width: 38px; height: 38px; } }
 
@@ -137,7 +137,7 @@ ul.abil { margin: 4px 0; padding-left: 20px; }
 .kslots { display: flex; gap: 3px; flex-wrap: wrap; }
 .kslot { width: 40px; height: 40px; position: relative; background: #181425; border: 2px solid var(--panel2); display: flex; align-items: center; justify-content: center; }
 .kslot.empty { opacity: .5; }
-.kslot .n { position: absolute; right: 0; bottom: 0; background: #181425dd; padding: 0 2px; font-size: 12px; line-height: 1.1; }
+.kslot .n { position: absolute; right: 0; bottom: 0; background: #181425; padding: 0 2px; font-size: 14px; font-weight: 700; color: #fff; line-height: 1.1; }
 .ktags { display: flex; flex-wrap: wrap; gap: 3px; font-size: 12px; }
 .ktags .art { color: var(--accent, #feae34); }
 .krow { display: flex; flex-wrap: wrap; gap: 6px 18px; }

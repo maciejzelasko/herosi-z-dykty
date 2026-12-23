@@ -73,3 +73,19 @@ test('Galeria sław: punkty, kolejność, limit i uszkodzona pamięć', () => {
   assert.equal(addFame(l, { pts: 5 }).place, 0); assert.equal(addFame(l, { pts: 55 }).place, 6); assert.equal(addFame(l, { pts: 55 }).list.length, FAME);
   for (const v of [null, '{', '{}', '[null,{"pts":"x"}]']) assert.deepEqual(readFame(v), []);
 });
+
+test('banda dzieli się na 2–4 oddziały bez zmiany liczebności, po bitwie wraca jako jedna grupa', async () => {
+  for (let id = 1; id < 9; id++) for (const n of [1, 2, 3, 7, 40]) { const s = M.split([{ uid: 'golebie', count: n }], id); assert.equal(s.reduce((v, a) => v + a.count, 0), n); assert.ok(s.length <= 4 && s.every(a => a.count > 0)); if (n > 6) assert.ok(s.length > 1); }
+  const G = M.newGame({ humanFid: 'kod', seed: 3 }), h = G.heroes[0], o = G.objects.find(q => q.type === 'monster'); let seen;
+  o.guard = { fid: 'neutral', army: [{ uid: 'golebie', count: 90 }] };
+  G.hooks = { battle: cfg => { seen = cfg.sides[1].army; return { winner: 1, survivors: [[], [{ uid: 'golebie', count: 50 }]], lost: [100, 0], sides: [{}, {}] }; } };
+  await M.interact(G, h, { kind: 'obj', obj: o }); assert.ok(seen.length > 1); assert.deepEqual(o.guard.army, [{ uid: 'golebie', count: 50 }]);
+});
+
+test('skrzynia: złoto albo doświadczenie', async () => {
+  for (const pick of [0, 1]) {
+    const G = M.newGame({ humanFid: 'kod', seed: 3 }), h = G.heroes[0], p = G.players[0], g = p.gold, o = { id: 9999, x: h.x, y: h.y, type: 'chest', amount: 1000 }; G.objects.push(o);
+    G.hooks = { choose: async () => pick }; await M.interact(G, h, { kind: 'obj', obj: o });
+    assert.equal(p.gold - g, pick ? 0 : 1000); assert.equal(h.xp, pick ? 750 : 0); assert.ok(!G.objects.includes(o));
+  }
+});

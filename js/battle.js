@@ -389,6 +389,7 @@ export function canCast(b, side, id) {
   if (id === 'remont' && !(side === 0 && b.walls?.segs.some(w => w.hp > 0))) return false; // tylko oblegający
   return !!(sp && sd.hero?.spells?.includes(id) && sd.castRound !== b.round && sd.mana >= sp.cost);
 }
+export const SPELL_DMG = { fejk: P => 15 + 10 * P, hejt: P => 20 + 12 * P, afera: P => 10 + 6 * P }; // obrażenia czarów od mocy
 export function spellPower(sd) { return Math.max(1, sd.hero?.power || 1); }
 function castSpell(b, side, id, targetId) {
   const sd = b.sides[side], sp = SPELLN[id], P = spellPower(sd), t = b.stacks.find(q => q.id === targetId && q.count > 0);
@@ -397,10 +398,10 @@ function castSpell(b, side, id, targetId) {
   b.ev.push({ t: 'spell', side, name: sp.name, text: `${sd.hero.name}: ${sp.name}`, spell: id, target: t?.id });
   const dmgTo = (e, d) => { const before = e.count; setHp(e, hpTotal(e) - d); b.ev.push({ t: 'splash', target: e.id, dmg: d, kills: before - e.count }); if (!e.count) b.ev.push({ t: 'death', id: e.id, text: fmt(pick(MSG.kill, b.rand), { u: e.u.name }) }); };
   switch (id) {
-    case 'fejk': dmgTo(t, 15 + 10 * P); break;
+    case 'fejk': dmgTo(t, SPELL_DMG.fejk(P)); break;
     case 'remont': for (const w of b.walls.segs.filter(w => w.hp > 0).sort(() => b.rand() - 0.5).slice(0, 2)) { const d = Math.round(w.max * (0.4 + 0.05 * P)); w.hp = Math.max(0, w.hp - d); b.ev.push({ t: 'wallhit', seg: w.y, dmg: d, ranged: true }); if (!w.hp) b.ev.push({ t: 'msg', text: pick(MSG.wall, b.rand), wall: true }); } break;
-    case 'hejt': for (const e of [t, ...alive(b, 1 - side).filter(e => e !== t && dist(e, t) === 1 && !e.u.sp.immune)]) dmgTo(e, 20 + 12 * P); break;
-    case 'afera': for (const e of alive(b, 1 - side).filter(e => !e.u.sp.immune)) dmgTo(e, 10 + 6 * P); break;
+    case 'hejt': for (const e of [t, ...alive(b, 1 - side).filter(e => e !== t && dist(e, t) === 1 && !e.u.sp.immune)]) dmgTo(e, SPELL_DMG.hejt(P)); break;
+    case 'afera': for (const e of alive(b, 1 - side).filter(e => !e.u.sp.immune)) dmgTo(e, SPELL_DMG.afera(P)); break;
     case 'kompromat': t.atkDown = (t.atkDown || 0) + 4; b.ev.push({ t: 'debuff', id: t.id, label: 'atak −4' }); break;
     case 'kontrola': t.u = { ...t.u, spd: Math.max(1, t.u.spd - 3) }; b.ev.push({ t: 'debuff', id: t.id, label: 'szybkość −3' }); break;
     case 'immunitet': t.defBuff = (t.defBuff || 0) + 4 + P; b.ev.push({ t: 'buff', id: t.id, label: `obrona +${4 + P}` }); break;

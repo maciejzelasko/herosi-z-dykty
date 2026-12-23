@@ -2,9 +2,9 @@
 import { SKILLN, SKILL_LV, MACHINES, SIZES, GOALS, DILEMMAS, goalDesc, CAMPAIGN, GRAAL, DIFF, artById, UPG, abilityText, SPELLN, artText, SPEC, RES as RESOURCES, RESN, MINES, SITES, mineText, resText, unitRes, FACTIONS, FMAP, UNITS, BUILDINGS, ECON, MSG, PAL, AGENCY, pick, traitText, unitCost, specText } from './data.js';
 import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js';
 import { questText } from './map.js';
-import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
+import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, SPELL_DMG, isMoat, attackSpots, cellsOf } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, objSprite, obstacleSprite, shadowSprite, renderTerrain, groundMap, landDeco, rimmed, renderField, hitSprite, corpseSprite, projectileSprite, townScene } from './gfx.js';
-import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, heroInTown, MAXH, armyValue, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setMe, choose, canChoose, setSize, missingRes, resIncome, giveArt, dismissHero, heroBaseMp, power } from './map.js';
+import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, heroInTown, MAXH, armyValue, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setMe, choose, canChoose, setSize, missingRes, resIncome, giveArt, dismissHero, heroBaseMp, power, force, townDefense } from './map.js';
 import { testBalansu } from './balance.js';
 import { createRouter } from './router.js';
 import { ED, MAPKEY, LAND, editorMenu, edPanel, edTap, closeEditor } from './editor.js';
@@ -54,6 +54,7 @@ function layout() {
   px.width = V.lw * RES; px.height = V.lh * RES; pc.imageSmoothingEnabled = false;
   fx.width = Math.round(V.lw * V.scale); fx.height = Math.round(V.lh * V.scale);
   for (const c of [px, fx]) Object.assign(c.style, { width: cw + 'px', height: ch + 'px', left: V.ox + 'px', top: V.oy + 'px' });
+  px.style.imageRendering = screen === 'battle' && V.scale < RES ? 'auto' : ''; // zmniejszany raster tła bez wygładzania zamienia się w szachownicę
   if (screen === 'map' && G) clampCam();
   dirty = true;
 }
@@ -68,11 +69,12 @@ function frame() {
 }
 // tekst na warstwie pełnej rozdzielczości, współrzędne w pikselach niskiej rozdzielczości
 function text(s, x, y, { size = 6, color = '#fff', align = 'center', bold = false, box = null } = {}) {
-  fc.font = `${bold ? 600 : 400} ${size}px "Pixelify Sans", sans-serif`;
+  fc.font = `${bold ? 600 : 400} ${size}px Rubik, "Pixelify Sans", sans-serif`;
   fc.textAlign = align; fc.textBaseline = 'middle';
   if (box) { const w = fc.measureText(s).width + 2; fc.fillStyle = box; fc.fillRect(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x - 1, y - size / 2 - 0.5, w, size + 1); }
   fc.lineWidth = size / 4; fc.strokeStyle = '#181425'; fc.lineJoin = 'round';
-  fc.strokeText(s, x, y); fc.fillStyle = color; fc.fillText(s, x, y);
+  if (!box) fc.strokeText(s, x, y); // na tle obrys tylko zamazuje cyfry
+  fc.fillStyle = color; fc.fillText(s, x, y);
 }
 function beginFx() { fc.setTransform(1, 0, 0, 1, 0, 0); fc.clearRect(0, 0, fx.width, fx.height); fc.setTransform(V.scale, 0, 0, V.scale, V.scale * bSide(), V.scale * bTop()); }
 const minPx = n => n / V.css; // rozmiar w pikselach logicznych, który na ekranie ma co najmniej n px CSS
@@ -444,13 +446,17 @@ function drawMap() {
   beginFx();
   const ts = Math.max(8, minPx(13));
   for (const t of G.towns) if (seen(t.x, t.y)) text(t.name, t.x * T - cx, t.y * T - cy + 30, { size: ts, color: G.players[t.owner].color, box: '#181425cc', bold: true });
-  for (const o of G.objects) if (o.guard && seen(o.x, o.y)) text(String(o.guard.army[0].count), o.x * T - cx + (o.type === 'monster' ? 26 : 2), o.y * T - cy + 28, { size: ts, box: '#a22633dd', bold: true });
+  for (const o of G.objects) if (o.guard && seen(o.x, o.y)) text(String(o.guard.army[0].count), o.x * T - cx + (o.type === 'monster' ? 26 : 2), o.y * T - cy + 28, { size: Math.max(9, minPx(17)), box: '#a22633', bold: true });
   if (names) for (const o of G.objects) if (o.type !== 'monster' && seen(o.x, o.y)) text(label(o), o.x * T - cx + 16, o.y * T - cy + 38, { size: ts * 0.85, color: PAL.white, box: '#181425bb' });
   for (const h of G.heroes) if (h.owner !== G.me && seen(h.x, h.y)) text(h.name, h.x * T - cx + 16, h.y * T - cy - 6, { size: ts * 0.9, color: G.players[h.owner].color, box: '#181425aa' });
   if (plan?.costs && sel) { const e = plan.path.at(-1), over = plan.costs.at(-1) - sel.mp, days = over <= 0 ? 1 : 1 + Math.ceil(over / Math.max(1, mpFull(G, sel))); // ile dni drogi
     if (days > 1) text(`${days} dni`, e.x * T - cx + 16, e.y * T - cy + 4, { size: ts * 0.9, color: PAL.white, box: '#a22633dd' }); }
   if (mouseT && !ptr && !busy) { const over = townOver(mouseT.x, mouseT.y), th = over ? { kind: 'town', obj: over } : thingAt(G, mouseT.x, mouseT.y); // podpis tego, co pod kursorem
-    if (th && seen(mouseT.x, mouseT.y) && th.obj !== sel) text(describe(th).split(/[.(:]/)[0].trim(), mouseT.x * T - cx + 16, mouseT.y * T - cy - 4, { size: ts, color: PAL.white, box: '#181425dd' }); }
+    if (th && seen(mouseT.x, mouseT.y) && th.obj !== sel) {
+      const X = mouseT.x * T - cx + 16, Y = mouseT.y * T - cy - 4, d = threat(th);
+      text(describe(th).split(/[.(:]/)[0].trim(), X, Y - (d ? ts * 1.3 : 0), { size: ts, color: PAL.white, box: '#181425dd' });
+      if (d) text(d[0], X, Y, { size: ts, color: d[1], box: '#181425dd', bold: true });
+    } }
   if (dayBanner) { const k = (performance.now() - dayBanner) / 2200; if (k >= 1) dayBanner = 0; else { // napis nowego dnia
     fc.globalAlpha = Math.min(1, k * 6, (1 - k) * 3); text(`Dzień ${G.day}${(G.day - 1) % 7 === 0 ? ` · tydzień ${Math.ceil(G.day / 7)}` : ''}`, V.lw / 2, V.lh * 0.3 - (1 - k) * 6, { size: Math.max(16, minPx(30)), color: PAL.yellow, bold: true }); fc.globalAlpha = 1; } }
   drawFloats(cx, cy);
@@ -563,7 +569,7 @@ fx.addEventListener('pointerdown', e => {
 fx.addEventListener('pointermove', e => {
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
   if (pinch) { if (fingers.size === 2) { const [a, b] = [...fingers.values()]; setZoom(pinch.zoom * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2); } return; }
-  if (screen === 'battle' && BT) { const [lx, ly] = localXY(e), h = hexAt(lx - SIDE, ly - TOP), k = h.n <= 1 && h.x >= 0 && h.y >= 0 && h.x < COLS && h.y < ROWS ? h : null; if (k?.x !== BT.hover?.x || k?.y !== BT.hover?.y) { BT.hover = k; dirty = true; } }
+  if (screen === 'battle' && BT) { const [lx, ly] = localXY(e), h = hexAt(lx - SIDE, ly - TOP), k = h.n <= 1 && h.x >= 0 && h.y >= 0 && h.x < COLS && h.y < ROWS ? h : null; if (k?.x !== BT.hover?.x || k?.y !== BT.hover?.y) { BT.hover = k; dirty = true; } BT.mouse = { lx: lx - SIDE, ly: ly - TOP, n: h.n }; }
   if (screen === 'map' && e.pointerType === 'mouse') { const [lx, ly] = localXY(e), x = Math.floor((lx + cam.x) / T), y = Math.floor((ly + cam.y) / T); if (x !== mouseT?.x || y !== mouseT?.y) mouseT = { x, y }; }
   if (!ptr) return;
   const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
@@ -777,7 +783,7 @@ async function mapTap(x, y) {
     return goOn();
   }
   planTo(sel, x, y); sel.goal = plan && { x, y };
-  if (th && plan) say(describe(th));
+  if (th && plan) { const d = threat(th); say(describe(th) + (d ? ` Ocena sztabu: ${d[0]}.` : '')); }
   dirty = true; renderPanel();
 }
 function describe(th) {
@@ -788,8 +794,15 @@ function describe(th) {
   const o = th.obj, g = o.guard ? ` Strzeże: ${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name}.` : '';
   if (o.type === 'monster') return `${o.gate ? 'Straż przejścia: ' : ''}${G.tiles[o.y * MW + o.x] === 2 ? 'Piraci: ' : ''}${o.guard.army[0].count} × ${UNITS[o.guard.army[0].uid].name} (${specText(UNITS[o.guard.army[0].uid])}). Stuknij ponownie, aby zaatakować${G.tiles[o.y * MW + o.x] === 2 ? ' (bitwa na pokładach, bez machin)' : ''}.`;
   const mn = o.type === 'mine' && MINES.find(m => m.id === o.mine);
-  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === G.me ? ', twoja' : o.owner >= 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'boat' ? 'Łódź. Wsiądź, żeby pływać po jeziorze; zejście na ląd kończy ruch' : o.type === 'flotsam' ? `Dryfująca paczka (${o.amount} zł i 3 ${RESN[o.res].icon}), tylko z łodzi` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} + doświadczenie)`;
+  const what = mn ? `${mn.name} (${mineText(mn)})${o.owner === G.me ? ', twoja' : o.owner >= 0 ? `, należy do: ${FMAP[G.players[o.owner].fid].short}` : ''}` : o.type === 'res' ? `${RESN[o.res].icon} ${RESN[o.res].name} (${o.amount})` : o.type === 'site' ? `${SITES[o.site].name}: ${o.site === 'quest' ? (o.done ? 'zadanie wykonane' : 'prośba — ' + questText(o.quest)) : o.site === 'areszt' && o.freed ? 'pusty' : o.site === 'metro' ? 'linia ' + o.line + '. ' + SITES[o.site].desc : o.site === 'coach' ? 'uczy: ' + SKILLN[o.skill].name + ' (raz na bohatera)' : o.site === 'kapliczka' ? 'uczy czaru: ' + SPELLN[o.spell].name : o.site === 'mlyn' ? `${o.taken ? 'w tym tygodniu już rozdano' : 'czeka na odbiór'} (${RESN[o.res].icon} ${RESN[o.res].name.toLowerCase()})` : SITES[o.site].desc}` : o.type === 'agency' ? `${AGENCY}: ${UNITS[o.uid].name}, dostępnych ${o.stock}` : o.type === 'boat' ? 'Łódź. Wsiądź, żeby pływać po jeziorze; zejście na ląd kończy ruch' : o.type === 'flotsam' ? `Dryfująca paczka (${o.amount} zł i 3 ${RESN[o.res].icon}), tylko z łodzi` : o.type === 'gold' ? `Złoto (${o.amount})` : `Skrzynia (${o.amount} zł albo doświadczenie)`;
   return `${what}.${g} Stuknij ponownie, aby iść.`;
+}
+// jak groźny jest przeciwnik dla wybranego bohatera; progi z próbnych bitew
+function threat(th) {
+  const o = th.obj, v = th.kind === 'hero' ? (o.owner !== G.me ? force(o) : 0) : th.kind === 'town' ? (o.owner !== G.me ? townDefense(G, o) : 0) : o.guard ? armyValue(o.guard.army) : 0;
+  if (!v || !sel) return null;
+  const k = force(sel) / v;
+  return k >= 2.5 ? ['łatwizna', PAL.green] : k >= 1.4 ? ['do wygrania, małe straty', PAL.green] : k >= 1 ? ['wyrównana walka, duże straty', PAL.amber] : k >= 0.75 ? ['ryzykownie', PAL.orange] : ['nie podchodź', PAL.salmon];
 }
 const label = o => describe({ kind: 'obj', obj: o }).split(/[.(:,]/)[0].trim();
 function centerSoft(h) {
@@ -818,9 +831,19 @@ function levelUp(h) {
     learnSkill(h, a); h.points--; closeModal(); renderHud(); afterAction();
   });
 }
-$('#bHero').onclick = () => { const hs = G.heroes.filter(h => h.owner === G.me); if (!hs.length) return; sel = hs[(hs.indexOf(sel) + 1) % hs.length]; showGoal(); centerOn(sel); renderHud(); renderPanel(); };
+$('#bHero').onclick = () => { const hs = G.heroes.filter(h => h.owner === G.me); if (!hs.length) return; const i = hs.indexOf(sel), next = hs.map((_, k) => hs[(i + 1 + k) % hs.length]); sel = next.find(h => h !== sel && h.mp >= 1) || next[0]; /* najpierw ci, którzy mogą jeszcze iść */ showGoal(); centerOn(sel); renderHud(); renderPanel(); };
 $('#bTown').onclick = () => { const t = G.towns.find(t => t.owner === G.me); if (t) townScreen(t); };
-$('#bEnd').onclick = endDay;
+// jak w Heroes: przypomnienie o bohaterze, który dziś się nie ruszył; kto ma stać, o tego gra pyta tylko raz
+function askEnd() {
+  if (busy || !G || G.over || ED) return;
+  const pos = h => h.x + ',' + h.y, idle = G.heroes.filter(h => h.owner === G.me && h.mp >= mpFull(G, h) && h.idle !== pos(h));
+  if (!idle.length) return endDay();
+  modal(`<h2>Koniec dnia?</h2><p>Pełny ruch do wykorzystania: ${idle.map(h => `<b>${esc(h.name)}</b>`).join(', ')}.</p><p class="muted">Kto ma zostać na miejscu, o tego gra drugi raz nie zapyta.</p><div class="row"><button data-a="no">Pokaż</button><span class="sep"></span><button class="main" data-a="yes">Kończ dzień</button></div>`, a => {
+    closeModal();
+    if (a === 'yes') { for (const h of idle) h.idle = pos(h); endDay(); } else { sel = idle[0]; showGoal(); centerOn(sel); renderHud(); renderPanel(); }
+  });
+}
+$('#bEnd').onclick = askEnd;
 $('#bKing').onclick = kingdom;
 // sondaż poparcia (jak gildia złodziei w Heroes): porównanie graczy, miejsca w rankingach
 function ranking() {
@@ -843,7 +866,7 @@ $('#bSpd').onclick = () => { speed = speed === 4 ? 1 : speed * 2; try { localSto
 // ---------- skróty klawiszowe ----------
 document.addEventListener('click', e => { if (e.detail) e.target.closest?.('button')?.blur(); }); // po kliknięciu myszą spacja i Enter nie powtarzają przycisku
 const KEYS = {
-  map: { ' ': endDay, e: endDay, m: goOn, n: () => $('#bNam').click(), h: () => $('#bHero').click(), t: () => $('#bTown').click(), k: kingdom, s: quickSave },
+  map: { ' ': askEnd, e: askEnd, m: goOn, n: () => $('#bNam').click(), h: () => $('#bHero').click(), t: () => $('#bTown').click(), k: kingdom, s: quickSave },
   battle: { ' ': () => doAction({ type: 'defend' }), d: () => doAction({ type: 'defend' }), w: () => doAction({ type: 'wait' }), a: () => BT && !BT.deploy && !BT.duel && toggleAuto(),
     c: () => { const sd = BT?.b.sides[BT.hs]; if (humanTurn() && sd.castRound !== BT.b.round && sd.hero?.spells?.some(id => !SPELLN[id].adv)) spellBook(); },
     enter: () => BT?.deploy?.done(), escape: () => { if (BT?.targeting) { BT.targeting = null; say('Czar anulowany.'); dirty = true; } } },
@@ -1105,6 +1128,11 @@ function confirmFlee(kind) {
   modal((kind === 'retreat' ? '<h2>Ucieczka</h2><p>Bohater ucieka z pola bitwy i traci całą armię. Będzie go można ponownie nająć w karczmie.</p>' : `<h2>Kapitulacja</h2><p>Płacisz ${cost} zł (połowa wartości armii), a bohater wraca z armią do miasta.</p>`)
     + '<div class="row"><span class="sep"></span><button data-a="no">Walczę dalej</button><button class="main" data-a="yes">Tak</button></div>', a => { closeModal(); if (a === 'yes') doAction({ type: kind }); });
 }
+// pole, z którego padnie cios: wskazuje je miejsce kursora na celu (przy krawędzi strona ataku, w środku najkrótsza droga)
+function strikeFrom(b, s, t, R, { lx, ly, n }) {
+  const far = o => { const v = vis(o.x, o.y); return Math.hypot(v.x * T + 16 - lx, v.y * T + 16 - ly) + (n < 0.35 ? o.d * 40 : 0); };
+  return attackSpots(b, s, t, R).map(o => ({ ...o, far: far(o) })).sort((a, c) => a.far - c.far)[0];
+}
 function battleTap(lx, ly) {
   if (BT?.deploy) { const h = hexAt(lx, ly); if (h.n <= 1.1) deployTap(h); return; }
   if (!humanTurn()) return;
@@ -1115,15 +1143,12 @@ function battleTap(lx, ly) {
     if (t && (sp.target === 'any' || (sp.target === 'enemy') === (t.side !== s.side)) && !(t.side !== s.side && t.u.sp.immune)) { BT.targeting = null; return doAction({ type: 'spell', spell: sp.id, target: t.id }); }
     say(t?.u.sp.immune ? 'Ten oddział jest odporny na czary.' : 'Zły cel. Wskaż właściwy oddział.'); return;
   }
-  const near = (x, y) => { const v = vis(x, y); return Math.hypot(v.x * T + 16 - lx, v.y * T + 16 - ly); };
   const R = reach(b, s), t = stackAt(b, tx, ty);
   if (t && t.side !== s.side) {
     if (canShoot(b, s)) return doAction({ type: 'shoot', target: t.id });
-    // pole ataku: kierunek wskazany miejscem stuknięcia w polu celu, inaczej najbliższe
-    const opts = attackSpots(b, s, t, R).map(o => ({ x: o.x, y: o.y, d: near(o.x, o.y) + (h.n < 0.35 ? o.d * 40 : 0) }));
-    if (!opts.length) { say('Za daleko! Nawet na hulajnodze.'); return; }
-    opts.sort((a, c) => a.d - c.d); // stuknięcie przy krawędzi celu wybiera stronę ataku, w środku — najkrótszą drogę
-    return doAction({ type: 'attack', target: t.id, from: { x: opts[0].x, y: opts[0].y } });
+    const from = strikeFrom(b, s, t, R, { lx, ly, n: h.n });
+    if (!from) { say('Za daleko! Nawet na hulajnodze.'); return; }
+    return doAction({ type: 'attack', target: t.id, from: { x: from.x, y: from.y } });
   }
   const w = wallAt(b, tx, ty);
   if (w && w.hp > 0 && s.side === 0) {
@@ -1267,6 +1292,12 @@ function drawBattle() {
       const hit = canShoot(b, s) || attackSpots(b, s, e, R).length > 0;
       if (hit) for (const [cx, cy] of cellsOf(e)) at(hexMark('red', true, RES), cx, cy);
     }
+    const foe = BT.hover && !BT.targeting && stackAt(b, BT.hover.x, BT.hover.y);
+    if (foe && foe.side !== s.side) { // kursor na wrogu: dokąd sam dojdzie i skąd padnie twój cios
+      for (const k of reach(b, foe).keys()) { const [x, y] = k.split(',').map(Number); at(hexMark('red', false, RES), x, y); }
+      const from = !canShoot(b, s) && BT.mouse && strikeFrom(b, s, foe, R, BT.mouse);
+      if (from) for (const [cx, cy] of cellsOf(s, from.x, from.y)) at(hexMark('green', true, RES), cx, cy);
+    }
   }
   if (BT.targeting && s) { const sp = SPELLN[BT.targeting]; for (const q of alive(b)) if ((sp.target === 'any' || (sp.target === 'enemy') === (q.side !== s.side)) && !(q.side !== s.side && q.u.sp.immune)) { const v = vis(q.x, q.y); blit(pc, hexMark('cyan', true, RES), v.x * T, v.y * T - 2); } }
   if (BT.hover && !BT.anim) { const v = vis(BT.hover.x, BT.hover.y); blit(pc, hexMark('white', false, RES), v.x * T, v.y * T - 2); }
@@ -1310,13 +1341,13 @@ function drawBattle() {
   if (BT.flash) { const k = Math.min(1, (performance.now() - BT.flash.t0) / 450); pc.fillStyle = (BT.flash.color === 'yellow' ? '#fee761' : '#e43b44') + Math.round(60 * (1 - k)).toString(16).padStart(2, '0'); pc.fillRect(-SIDE, -TOP, V.lw, V.lh); dirty = true; }
   // warstwa tekstu: liczebność i paski życia (min. 14 px CSS, żeby dało się czytać na telefonie)
   beginFx();
-  const ns = Math.max(10, minPx(14));
+  const ns = Math.max(11, Math.min(14, minPx(19))); // na telefonie liczba nie zakrywa jednostki
   for (const st of order) {
     if (!st.count) continue;
     const p = BT.pos[st.id], x = p.x * T, y = p.y * T, frac = ((st.count - 1) * st.u.hp + st.hpTop) / (st.start * st.u.hp);
     fc.fillStyle = '#181425'; fc.fillRect(x + 2, y + T - 3.5, T - 4, 3.5);
     fc.fillStyle = frac > 0.5 ? PAL.green : frac > 0.25 ? PAL.amber : PAL.red; fc.fillRect(x + 2.5, y + T - 3, (T - 5) * Math.min(1, frac), 2.5);
-    text(String(st.count), x + (st.side ? ns * 0.9 : T - ns * 0.9), y + T - 3.5 - ns * 0.55, { size: ns, color: '#fff', box: st.side === 0 ? '#124e89ee' : '#a22633ee', bold: true });
+    text(String(st.count), x + (st.side ? ns * 0.9 : T - ns * 0.9), y + T - 3.5 - ns * 0.55, { size: ns, color: '#fff', box: st.side === 0 ? '#124e89' : '#a22633', bold: true });
     if (st.stun) text('zzz', x + T / 2, y - 12, { size: ns * 0.8, color: PAL.amber, bold: true });
   }
   // podpis oddziału pod kursorem + przewidywane obrażenia (jak w Heroes)
@@ -1324,9 +1355,16 @@ function drawBattle() {
   if (hv) {
     const p = BT.pos[hv.id], ts = Math.max(9, minPx(14)), x = Math.max(60 - SIDE, Math.min(V.lw - SIDE - 60, p.x * T + 16)), y = Math.max(-TOP + ts * 1.9, p.y * T - 20);
     let line2 = '';
+    const dead = (t, dmg) => Math.min(t.count, Math.floor((dmg + t.u.hp - t.hpTop) / t.u.hp));
     if (s && hv.side !== s.side && humanTurn()) {
-      const ranged = canShoot(b, s), dmg = calcDmg(b, s, hv, ranged, true), kills = Math.min(hv.count, Math.floor((dmg + hv.u.hp - hv.hpTop) / hv.u.hp));
-      line2 = `${ranged ? 'Strzał' : 'Atak'}: ~${dmg} obrażeń, zabije ~${kills}`;
+      const cast = BT.targeting && SPELL_DMG[BT.targeting], ranged = canShoot(b, s), dmg = cast ? cast(spellPower(b.sides[BT.hs])) : calcDmg(b, s, hv, ranged, true), kills = dead(hv, dmg);
+      if (cast) line2 = hv.u.sp.immune ? 'Odporny na czary' : `${SPELLN[BT.targeting].name}: ${dmg} obrażeń, zabije ${kills}`;
+      else if (!BT.targeting) {
+        line2 = `${ranged ? 'Strzał' : 'Atak'}: ~${dmg} obrażeń, zabije ~${kills}`;
+        if (!ranged && !attackSpots(b, s, hv).length) line2 += ' (za daleko)';
+        else if (!ranged && kills < hv.count && !s.u.sp.noRetal && (!hv.retal || hv.u.sp.unlimRetal)) line2 += ` · odwet zabije ~${dead(s, calcDmg(b, { ...hv, count: hv.count - kills }, s, false, true))}`; // jak w Heroes: ocal kontrę na później
+        else if (!ranged) line2 += ' · bez odwetu';
+      }
     }
     text(`${hv.u.name} ×${hv.count}`, x, y, { size: ts, color: hv.side === BT.hs ? '#9be8ff' : '#ffb0b0', box: '#181425ee', bold: true });
     if (line2) text(line2, x, y + ts * 1.25, { size: ts * 0.9, color: PAL.yellow, box: '#181425ee' });
