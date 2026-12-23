@@ -1,5 +1,5 @@
 // Adresy ekranów (#/mapa, #/miasto/3/zamek…). Ekrany zgłaszają się przez at(), a Wstecz/Dalej i ręczna zmiana adresu wołają show().
-const ROOTS = { menu: '', odprawa: 'menu', kampania: 'menu', edytor: 'menu', balans: 'menu', zapisy: 'menu', gracze: 'menu', mapa: 'menu', krolestwo: 'mapa', miasto: 'mapa' };
+const ROOTS = { menu: '', odprawa: 'menu', kampania: 'menu', edytor: 'menu', balans: 'menu', zapisy: 'menu', gracze: 'menu', slawa: 'menu', mapa: 'menu', krolestwo: 'mapa', miasto: 'mapa' };
 // ekran nadrzędny: miasto/3/zamek → miasto/3 → mapa → menu
 export function parent(path) {
   const p = path.split('/'), flat = p[0] === 'miasto' || p[0] === 'odprawa' ? 2 : 1;

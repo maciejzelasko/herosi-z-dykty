@@ -192,3 +192,9 @@ select { font: inherit; color: var(--text); background: var(--panel); border: 2p
   #ticker { min-height: 0; max-height: 1.6em; padding: 0 8px 2px; font-size: 13px; } #ticker div:not(:last-child) { display: none; }
   #mini { width: 90px; height: 70px; } #modal { padding: 4px; } .box { padding: 8px 10px; }
 }
+/* wykres na koniec gry */
+.legend { display: flex; gap: 4px 14px; flex-wrap: wrap; font-size: 14px; }
+.plot { position: relative; touch-action: pan-y; } .plot > svg { display: block; } .plot text { fill: var(--muted); font-size: 12px; }
+.plot:focus-visible { outline: 2px solid var(--accent); }
+.ctip { position: absolute; top: 8px; background: var(--bg); border: 2px solid var(--line); padding: 4px 8px; font-size: 14px; pointer-events: none; white-space: nowrap; }
+details summary { cursor: pointer; color: var(--muted); padding: 6px 0; } th.num { text-align: right; }

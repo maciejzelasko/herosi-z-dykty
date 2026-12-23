@@ -11,6 +11,8 @@ const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]
 export const PCOL = ['#e43b44', '#0099db', '#63c74d', '#feae34']; // kolory flag graczy (różne od frakcji)
 
 export function armyValue(army) { return army.reduce((v, a) => v + a.count * unitCost(UNITS[a.uid]), 0); }
+// siła gracza: wojsko bohaterów i garnizonów
+export const power = (G, p) => [...G.heroes.filter(h => h.owner === p.id).map(h => h.army), ...G.towns.filter(t => t.owner === p.id).map(t => t.garrison)].reduce((v, a) => v + armyValue(a), 0);
 export function addUnits(army, uid, count) {
   const s = army.find(a => a.uid === uid);
   if (s) s.count += count; else if (army.length < 7) army.push({ uid, count }); else return false;
@@ -304,6 +306,7 @@ function news(G, p, text) { if (p.id === G.me) msg(G, text); else (p.news ||= []
 function msg(G, text) { G.log.push({ day: G.day, text }); G.hooks.msg?.(text); }
 
 export function newDay(G) {
+  (G.hist ||= []).push(G.players.filter(p => !p.neutral).map(p => power(G, p))); // do wykresu na koniec gry
   G.day++;
   for (const p of G.players) if (p.alive) {
     let inc = Math.round(income(G, p) * (p.human ? 1 : level(G).ai));

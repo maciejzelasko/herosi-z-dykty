@@ -52,5 +52,7 @@ Mapa: spacja lub E (koniec dnia), H (następny bohater), M (marsz po wyznaczonej
 - gra na zmianę dla 2–4 osób przy jednym komputerze: osobna mgła, zasłona między turami, wiadomości z tur innych, wspólnie rozgrywane bitwy
 - zapisy: trzy miejsca, autozapis z początku dnia i plik do przeniesienia gry na inne urządzenie; odświeżenie w bitwie wraca do chwili tuż przed nią
 - wydarzenia tygodnia i dylematy: czwartego dnia tygodnia ktoś dzwoni z propozycją (`DILEMMAS` w `js/data.js`)
+- przed bitwą sondaż szans (do 15 próbnych rozgrywek), a po szybkiej bitwie z komputerem można ją rozegrać od nowa ręcznie
+- koniec gry: wykres siły wojsk dzień po dniu, punkty z tytułem i Galeria sław (`js/ending.js`, `js/score.js`)
 
 Kod: `js/main.js` (mapa, bitwa, menu), `js/town.js` (miasto), `js/editor.js` (edytor), `js/map.js` (reguły mapy i komputerowy rywal), `js/battle.js` (reguły bitwy). Testy uruchamiają się na GitHubie po każdym wypchnięciu.

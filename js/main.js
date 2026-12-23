@@ -4,13 +4,14 @@ import { sfx, toggleMute, isMuted, music, toggleMusic, musicOn } from './sfx.js'
 import { questText } from './map.js';
 import { mulberry, COLS, ROWS, hexDist, hexNb, leaderOf, canCast, spellPower, createBattle, act, aiAct, autoBattle, survivors, lostValue, reach, stackAt, wallAt, canShoot, alive, calcDmg, tacticsZone, deploy, isMoat, attackSpots, cellsOf } from './battle.js';
 import { TS, HEX, hexAt, hexMark, blit, unitSprite, heroMapSprite, heroPortrait, townSprite, wallSprite, objSprite, obstacleSprite, shadowSprite, renderTerrain, groundMap, landDeco, rimmed, renderField, hitSprite, corpseSprite, projectileSprite, townScene } from './gfx.js';
-import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, heroInTown, MAXH, armyValue, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setMe, choose, canChoose, setSize, missingRes, resIncome, giveArt, dismissHero, heroBaseMp } from './map.js';
+import { MW, MH, newGame, distMap, pathFrom, walk, thingAt, newDay, aiTurn, income, heroInTown, MAXH, armyValue, agencyRecruit, passable, weeklyGrowth, castAdv, dig, skillOffers, learnSkill, mpFull, setMe, choose, canChoose, setSize, missingRes, resIncome, giveArt, dismissHero, heroBaseMp, power } from './map.js';
 import { testBalansu } from './balance.js';
 import { createRouter } from './router.js';
 import { ED, MAPKEY, LAND, editorMenu, edPanel, edTap, closeEditor } from './editor.js';
 import { town, inTown, townScreen } from './town.js';
 import { startTutorial, showTip } from './tutorial.js';
 import { checkSave } from './save.js';
+import { statsHTML, drawStats, fameHTML, fameScreen } from './ending.js';
 
 export const $ = s => document.querySelector(s);
 const px = $('#px'), fx = $('#fx'), pc = px.getContext('2d'), fc = fx.getContext('2d');
@@ -132,7 +133,7 @@ export function menu() {
     <div class="row"><span>Gracze przy tym komputerze:</span>${[1, 2, 3, 4].map(n => `<button data-a="p:${n}" class="${n === hot ? 'main' : ''}">${n}</button>`).join('')}
       <span>Komputerowi rywale:</span>${[0, 1, 2, 3].filter(n => hot + n > 1 && hot + n < 5).map(n => `<button data-a="o:${n}" class="${n === opp ? 'main' : ''}">${n}</button>`).join('')}</div>
     <div class="row">
-      <span class="sep"></span>${saveInfo(SES) && !savedOver(SES) ? `<button class="main" data-a="ses" title="${esc(saveInfo(SES))}">↩ Wróć do gry</button>` : ''}<button data-a="load">📂 Wczytaj</button><button data-a="bal">Test balansu</button><button data-a="camp">📜 Kampania</button><button data-a="ed">🗺 Edytor</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
+      <span class="sep"></span>${saveInfo(SES) && !savedOver(SES) ? `<button class="main" data-a="ses" title="${esc(saveInfo(SES))}">↩ Wróć do gry</button>` : ''}<button data-a="load">📂 Wczytaj</button><button data-a="fame">🏆 Sława</button><button data-a="bal">Test balansu</button><button data-a="camp">📜 Kampania</button><button data-a="ed">🗺 Edytor</button><button class="main" data-a="go">Odprawa ▶</button></div>`,
   a => {
     if (a.startsWith('f:')) { chosen = a.slice(2); chosenLid = 0; menu(); }
     else if (a.startsWith('o:')) { opp = +a.slice(2); menu(); }
@@ -141,6 +142,7 @@ export function menu() {
     else if (a.startsWith('g:')) { goal = a.slice(2); menu(); }
     else if (a === 'go') { if (hot > 1) playersScreen(); else briefing(); }
     else if (a === 'bal') balanceScreen();
+    else if (a === 'fame') fameScreen();
     else if (a === 'camp') campaignScreen();
     else if (a === 'ed') editorMenu();
     else if (a.startsWith('p:')) { hot = +a.slice(2); opp = Math.max(hot > 1 ? 0 : 1, Math.min(opp, 4 - hot)); menu(); }
@@ -671,7 +673,7 @@ function meetScreen(a, b) {
 // plotki w tawernie (jak Gildia Złodziei): ranking partii; im więcej tawern, tym więcej szczegółów
 export function rankingHTML() {
   const ps = G.players.filter(p => p.alive && !p.neutral), info = G.towns.filter(t => t.owner === G.me && t.built.tavern).length;
-  const army = p => G.heroes.filter(h => h.owner === p.id).reduce((v, h) => v + armyValue(h.army), 0) + G.towns.filter(t => t.owner === p.id).reduce((v, t) => v + armyValue(t.garrison), 0);
+  const army = p => power(G, p);
   const place = (p, f) => 1 + ps.filter(q => f(q) > f(p)).length;
   const best = p => G.heroes.filter(h => h.owner === p.id).sort((a, b) => b.level - a.level)[0];
   const rows = ps.map(p => { const f = FMAP[p.fid], b = best(p); return `<tr><td style="color:${p.color}">${f.symbol} ${esc(f.short)}</td><td>${G.towns.filter(t => t.owner === p.id).length}</td><td>${G.heroes.filter(h => h.owner === p.id).length}</td><td>${place(p, q => q.gold)}.</td><td>${place(p, army)}.</td><td>${info >= 2 || p.id === G.me ? (b ? `${esc(b.name)} (${b.level})` : '—') : '?'}</td></tr>`; }).join('');
@@ -937,13 +939,15 @@ function gameOver() {
       localStorage.setItem(CAMP, String(Math.max(campDone(), mi + 1)));
       if (vet && next) localStorage.setItem(VET, JSON.stringify({ from: mi, name: vet.name, mpBonus: vet.mpMax - heroBaseMp(vet.fid), ...Object.fromEntries(VKEYS.map(k => [k, vet[k]])) }));
     } catch { /* bez zapisu postępu */ }
-    return modal(`<h2>${win ? 'Misja wykonana!' : 'Misja nieudana'}</h2><p class="quote">${esc(win ? m.outro : G.days && G.day > G.days ? 'Termin minął. Sponsorzy wycofali się, a sztab rozjechał się do domów.' : 'Twoja frakcja zniknęła z mapy. Komentatorzy już piszą, że „to było do przewidzenia”.')}</p>
-      <p class="muted">${esc(m.name)} · dzień ${G.day}.${win && vet && next ? ` Do następnej misji przechodzi weteran: ${esc(vet.name)} (poz. ${vet.level}).` : ''}</p><div class="row"><button data-a="camp">📜 Kampania</button><span class="sep"></span>${win ? (next ? `<button class="main" data-a="next">Misja ${mi + 2}: ${esc(next.name)} ▶</button>` : '<button class="main" data-a="camp">Kampania ukończona!</button>') : '<button class="main" data-a="retry">Spróbuj ponownie</button>'}</div>`,
-      a => { if (a === 'next') { chosenLid = 0; missionBriefing(mi + 1); } else if (a === 'retry') missionBriefing(mi); else campaignScreen(); });
+    modal(`<h2>${win ? 'Misja wykonana!' : 'Misja nieudana'}</h2><p class="quote">${esc(win ? m.outro : G.days && G.day > G.days ? 'Termin minął. Sponsorzy wycofali się, a sztab rozjechał się do domów.' : 'Twoja frakcja zniknęła z mapy. Komentatorzy już piszą, że „to było do przewidzenia”.')}</p>
+      ${statsHTML()}<p class="muted">${esc(m.name)} · dzień ${G.day}.${win && vet && next ? ` Do następnej misji przechodzi weteran: ${esc(vet.name)} (poz. ${vet.level}).` : ''}</p><div class="row"><button data-a="camp">📜 Kampania</button><span class="sep"></span>${win ? (next ? `<button class="main" data-a="next">Misja ${mi + 2}: ${esc(next.name)} ▶</button>` : '<button class="main" data-a="camp">Kampania ukończona!</button>') : '<button class="main" data-a="retry">Spróbuj ponownie</button>'}</div>`,
+      a => { if (a === 'next') { chosenLid = 0; missionBriefing(mi + 1); } else if (a === 'retry') missionBriefing(mi); else if (a === 'camp') campaignScreen(); });
+    return drawStats();
   }
   modal(`<h2>${win ? (G.humans > 1 ? `Wygrywa: ${esc(W.name)}` : 'Zwycięstwo!') : 'Koniec kadencji'}</h2>
     <p>${win && G.goal === 'graal' && G.grail?.found ? `${esc(L.name)} podpisuje Złoty Kontrakt i przejmuje kraj bez wyborów. ${esc(L.quote)}` : win && G.goal === 'bogactwo' && W.gold >= 50000 ? `Skarbiec pęka w szwach. ${esc(L.name)} kupuje kraj za gotówkę.` : win ? `${esc(L.name)} przejmuje cały kraj. ${esc(L.quote)}` : 'Twoja frakcja zniknęła z mapy. Komentatorzy już piszą, że „to było do przewidzenia”.'}</p>
-    <p class="muted">Dzień ${G.day}.</p><div class="row"><span class="sep"></span><button class="main" data-a="new">Nowa gra</button></div>`, () => menu());
+    <p class="muted">Dzień ${G.day}.</p>${fameHTML()}${statsHTML()}<div class="row">${win ? '<button data-a="fame">🏆 Galeria sław</button>' : ''}<span class="sep"></span><button class="main" data-a="new">Nowa gra</button></div>`, a => { if (a === 'fame') { leaveMap(); fameScreen(); } if (a === 'new') menu(); });
+  drawStats(); saveGame(SES);
 }
 
 // ---------- agencja pracy tymczasowej ----------
@@ -967,9 +971,9 @@ function agencyScreen(o, h) {
 
 // ---------- bitwa ----------
 // podsumowanie bitwy jak w Heroes: wynik, straty obu stron, doświadczenie
-function battleResult(b, hs) {
+function battleResult(b, hs, again = false) { // again: po szybkiej bitwie można ją rozegrać od nowa samemu; zwraca true, gdy gracz to wybrał
   return new Promise(resolve => {
-    const win = b.winner === hs, duel = b.sides.every(s => G.players[s.owner]?.human), lost = side => b.stacks.filter(s => s.side === side).map(s => ({ uid: s.uid, count: s.orig - Math.min(s.count, s.orig) })).filter(x => x.count > 0);
+    const win = b.winner === hs, duel = b.sides.every(s => G.players[s.owner]?.human), lost = side => b.stacks.filter(s => s.side === side).map(s => ({ uid: s.uid, count: b.fled?.side === side && b.fled.kind === 'retreat' ? s.orig : s.orig - Math.min(s.count, s.orig) })).filter(x => x.count > 0);
     const names = b.sides.map(s => s.hero?.name || 'Niezrzeszeni');
     sfx(win ? 'win' : 'lose');
     modal(`<h2>${b.fled?.side === hs ? (b.fled.kind === 'retreat' ? 'Odwrót' : 'Kapitulacja') : duel ? `Wygrywa: ${esc(G.players[b.sides[b.winner].owner].name)}` : win ? 'Zwycięstwo!' : 'Porażka'}</h2>
@@ -977,8 +981,15 @@ function battleResult(b, hs) {
       <div class="row" style="align-items:flex-start"><div class="grow"><b>${esc(names[hs])}</b> — straty:<div class="row">${armyHTML(lost(hs), 40)}</div></div>
       <div class="grow"><b>${esc(names[1 - hs])}</b> — straty:<div class="row">${armyHTML(lost(1 - hs), 40)}</div></div></div>
       ${win && b.sides[hs].hero ? `<p>Doświadczenie: +${Math.round(lostValue(b, 1 - hs) / 8)}</p>` : ''}
-      <div class="row"><span class="sep"></span><button class="main" data-a="ok">Dalej</button></div>`, () => { closeModal(); resolve(); });
+      <div class="row">${again ? '<button data-a="again">↺ Rozegraj ręcznie</button>' : ''}<span class="sep"></span><button class="main" data-a="ok">Dalej</button></div>`, a => { closeModal(); resolve(a === 'again'); });
   });
+}
+// szanse przed bitwą: komputer rozgrywa ją próbnie na innych kościach
+function forecast(cfg, hs) {
+  const own = armyValue(cfg.sides[hs].army) || 1, end = performance.now() + 150; let n = 0, wins = 0, lost = 0;
+  while (n < 15 && (n < 5 || performance.now() < end)) { const b = createBattle({ ...cfg, seed: cfg.seed + 1 + n++ }); autoBattle(b); if (b.winner === hs) { wins++; lost += lostValue(b, hs) / own; } }
+  const q = wins / n, word = q > 0.9 ? 'pewne zwycięstwo' : q > 0.65 ? 'przewaga po twojej stronie' : q >= 0.35 ? 'wynik na styku' : q >= 0.1 ? 'marne szanse' : 'pewna porażka';
+  return `<p><span class="tag">Sondaż</span> <b>${word}</b>: komputer wygrywa za ciebie ${wins} z ${n} próbnych bitew${wins ? `, średnia strata ${Math.min(100, Math.round(100 * lost / wins))}% armii` : ''}.</p>`;
 }
 // banda chce się przyłączyć (jak w Heroes): za opłatą
 function joinOffer(o, h, cost) {
@@ -989,14 +1000,15 @@ function joinOffer(o, h, cost) {
   });
 }
 async function battleHook(cfg) {
-  const b = createBattle(cfg), own = cfg.sides.findIndex(s => s.human && s.owner === G.me), hs = own >= 0 ? own : cfg.sides.findIndex(s => s.human), duel = cfg.sides.every(s => s.human);
+  let b = createBattle(cfg); const own = cfg.sides.findIndex(s => s.human && s.owner === G.me), hs = own >= 0 ? own : cfg.sides.findIndex(s => s.human), duel = cfg.sides.every(s => s.human);
   if (hs < 0) autoBattle(b);
   else {
     const names = cfg.sides.map(s => s.hero?.name || (s.neutral ? 'Niezrzeszeni' : 'Garnizon')), en = cfg.sides[1 - hs];
-    const quick = await new Promise(r => modal(`<h2>Bitwa${cfg.place ? ' o ' + esc(cfg.place) : ''}</h2>${duel ? '<p><b>Bitwa dwóch graczy:</b> siadacie razem i ruszacie się na zmianę.</p>' : G.humans > 1 && own < 0 ? `<p><b>Broni się: ${esc(G.players[cfg.sides[hs].owner].name)}.</b> Ta osoba siada teraz do komputera.</p>` : ''}<p>${esc(names[hs])} kontra ${esc(names[1 - hs])}.</p><div class="row">${armyHTML(en.army, 40)}</div>
-      <p class="muted">Szybka bitwa: komputer rozegra ją za ciebie (z czarami i umiejętnością przywódcy) i pokaże wynik.</p>
+    const quick = await new Promise(r => modal(`<h2>Bitwa${cfg.place ? ' o ' + esc(cfg.place) : ''}</h2>${duel ? '<p><b>Bitwa dwóch graczy:</b> siadacie razem i ruszacie się na zmianę.</p>' : G.humans > 1 && own < 0 ? `<p><b>Broni się: ${esc(G.players[cfg.sides[hs].owner].name)}.</b> Ta osoba siada teraz do komputera.</p>` : ''}<p>${esc(names[hs])} kontra ${esc(names[1 - hs])}.</p><div class="row">${armyHTML(en.army, 40)}</div>${duel ? '' : forecast(cfg, hs)}
+      <p class="muted">Szybka bitwa: komputer rozegra ją za ciebie (z czarami i umiejętnością przywódcy) i pokaże wynik.${duel ? '' : ' Jeśli ci się nie spodoba, rozegrasz ją od nowa ręcznie.'}</p>
       <div class="row"><span class="sep"></span><button data-a="q">Szybka bitwa</button><button class="main" data-a="f">Walcz osobiście</button></div>`, a => { closeModal(); r(a === 'q'); }));
-    if (quick) { autoBattle(b); await battleResult(b, hs); } else await interactiveBattle(b, hs, cfg, duel);
+    if (quick) autoBattle(b);
+    if (quick && !await battleResult(b, hs, !duel)) { /* wynik przyjęty */ } else { if (quick) b = createBattle(cfg); await interactiveBattle(b, hs, cfg, duel); }
   }
   return { winner: b.winner, survivors: [survivors(b, 0), survivors(b, 1)], lost: [lostValue(b, 0), lostValue(b, 1)], sides: b.sides.map(s => ({ goldGain: s.goldGain, strike: s.strike, mana: s.hero ? s.mana : undefined })), fled: b.fled };
 }
@@ -1090,7 +1102,7 @@ function spellBook() {
 }
 function confirmFlee(kind) {
   const b = BT.b, army = alive(b, BT.hs), cost = Math.round(army.reduce((v, s) => v + s.count * s.u.cost, 0) * 0.5);
-  modal(kind === 'retreat' ? '<h2>Ucieczka</h2><p>Bohater ucieka z pola bitwy i traci całą armię. Będzie go można ponownie nająć w karczmie.</p>' : `<h2>Kapitulacja</h2><p>Płacisz ${cost} zł (połowa wartości armii), a bohater wraca z armią do miasta.</p>`
+  modal((kind === 'retreat' ? '<h2>Ucieczka</h2><p>Bohater ucieka z pola bitwy i traci całą armię. Będzie go można ponownie nająć w karczmie.</p>' : `<h2>Kapitulacja</h2><p>Płacisz ${cost} zł (połowa wartości armii), a bohater wraca z armią do miasta.</p>`)
     + '<div class="row"><span class="sep"></span><button data-a="no">Walczę dalej</button><button class="main" data-a="yes">Tak</button></div>', a => { closeModal(); if (a === 'yes') doAction({ type: kind }); });
 }
 function battleTap(lx, ly) {
@@ -1353,7 +1365,7 @@ function show(path, prev) {
   }
   if (G && inGame(prev)) saveGame(SES);
   leaveMap();
-  if (a === 'zapisy') return savesScreen(); if (a === 'gracze') { if (hot < 2) hot = 2; opp = Math.min(opp, 4 - hot); return playersScreen(); }
+  if (a === 'slawa') return fameScreen(); if (a === 'zapisy') return savesScreen(); if (a === 'gracze') { if (hot < 2) hot = 2; opp = Math.min(opp, 4 - hot); return playersScreen(); }
   if (a === 'kampania') { if (CAMPAIGN[b - 1] && b - 1 <= campDone()) { chosenLid = 0; missionBriefing(b - 1); } else campaignScreen(); }
   else if (a === 'odprawa') { if (FACTIONS.some(f => f.id === b) && b !== chosen) { chosen = b; chosenLid = 0; } briefing(); }
   else if (a === 'edytor') editorMenu(); else if (a === 'balans') balanceScreen(); else menu();

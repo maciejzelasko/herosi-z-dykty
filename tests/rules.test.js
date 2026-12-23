@@ -3,9 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as M from '../js/map.js';
 import { checkSave } from '../js/save.js';
+import { score, title, addFame, readFame, FAME } from '../js/score.js';
 import { CAMPAIGN, DILEMMAS, FMAP, GOALS } from '../js/data.js';
 
-const save = G => ({ ...JSON.parse(JSON.stringify({ ...G, hooks: undefined, r: undefined, tiles: [...G.tiles], fog: [...G.fog], blockedTiles: [...G.blockedTiles] })) });
+const save = G => ({ ...JSON.parse(JSON.stringify({ ...G, hooks: undefined, r: undefined, tiles: [...G.tiles], fog: [...G.fog], fogs: G.fogs && Object.fromEntries(Object.entries(G.fogs).map(([k, f]) => [k, [...f]])), blockedTiles: [...G.blockedTiles] })) });
 const two = o => M.newGame({ humanFid: 'kod', rivals: [{ fid: 'fem', lid: 2 }], opponents: 1, seed: 5, size: 'mala', ...o });
 
 test('gra na zmianę: osobne frakcje, przywódcy i mgła, wygrywa ostatni gracz', () => {
@@ -44,6 +45,31 @@ test('dylemat: pojawia się czwartego dnia tygodnia, nie można wydać więcej, 
 test('zapis z pliku: prawdziwy przechodzi, uszkodzony i złośliwy nie', () => {
   const G = two(); for (let i = 0; i < 8; i++) M.newDay(G); const ok = save(G); assert.ok(checkSave(ok));
   const bad = f => { const S = save(G); f(S); return checkSave(S); };
-  for (const f of [S => { S.tiles.pop(); }, S => { S.players[0].color = 'red;x'; }, S => { S.players[0].gold = '<img src=x>'; }, S => { S.heroes[0].name = '<b>x</b>'; }, S => { S.towns[0].garrison = [{ uid: 'nie_ma', count: 1 }]; }, S => { S.heroes[0].x = 999; }, S => { S.me = 2; }]) assert.equal(bad(f), null, String(f));
+  for (const f of [S => { S.tiles.pop(); }, S => { S.players[0].color = 'red;x'; }, S => { S.players[0].gold = '<img src=x>'; }, S => { S.heroes[0].name = '<b>x</b>'; }, S => { S.towns[0].garrison = [{ uid: 'nie_ma', count: 1 }]; }, S => { S.heroes[0].x = 999; }, S => { S.me = 2; }, S => { S.hist[0][0] = '1'; }, S => { S.hist[2].pop(); }]) assert.equal(bad(f), null, String(f));
   for (const v of [null, 5, {}, []]) assert.equal(checkSave(v), null);
+});
+
+test('gra na 3 i 4 osoby: osobne frakcje, mgła i dylematy, komputer też gra, zapis przechodzi', async () => {
+  for (const [n, opponents] of [[3, 1], [4, 0]]) {
+    const G = M.newGame({ humanFid: 'kod', rivals: ['fem', 'pis', 'janusz'].slice(0, n - 1).map(fid => ({ fid, lid: 1 })), opponents, seed: 8, size: 'srednia' });
+    G.hooks = { battle: cfg => ({ winner: 0, survivors: [cfg.sides[0].army, []], lost: [0, 100], sides: [{}, {}] }) };
+    assert.equal(G.players.filter(p => p.human).length, n); assert.equal(new Set(G.players.map(p => p.fid)).size, n + opponents + 1);
+    for (let d = 0; d < 9; d++) {
+      for (let i = 0; i < n; i++) { M.setMe(G, i); const t = G.towns.find(q => q.owner === i); assert.ok(G.fog[t.y * M.MW + t.x]); }
+      if (d === 0) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const t = G.towns.find(q => q.owner === j); assert.equal(!!G.fogs[i]?.[t.y * M.MW + t.x] || (i === G.me && !!G.fog[t.y * M.MW + t.x]), i === j, `gracz ${i} widzi miasto ${j}`); }
+      for (const p of G.players) if (!p.human && p.alive) await M.aiTurn(G, p);
+      M.setMe(G, 0); M.newDay(G);
+      if (G.day === 4) assert.ok(G.players.slice(0, n).every(p => !p.alive || p.dilemma));
+    }
+    assert.equal(G.hist.length, 9); assert.ok(G.hist.every(r => r.length === n + opponents)); assert.ok(checkSave(save(G)));
+  }
+});
+
+test('Galeria sław: punkty, kolejność, limit i uszkodzona pamięć', () => {
+  const g = { day: 40, difficulty: 'normalny', size: 'srednia', rivals: 2 }, s = score(g);
+  for (const o of [{ day: 60 }, { difficulty: 'latwy' }, { size: 'mala' }, { rivals: 1 }]) assert.ok(score({ ...g, ...o }) < s);
+  assert.ok(score({ ...g, day: 999 }) > 0); assert.notEqual(title(0), title(9999));
+  let l = []; for (let i = 1; i <= FAME; i++) l = addFame(l, { pts: i * 10 }).list;
+  assert.equal(addFame(l, { pts: 5 }).place, 0); assert.equal(addFame(l, { pts: 55 }).place, 6); assert.equal(addFame(l, { pts: 55 }).list.length, FAME);
+  for (const v of [null, '{', '{}', '[null,{"pts":"x"}]']) assert.deepEqual(readFame(v), []);
 });

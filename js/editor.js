@@ -119,7 +119,7 @@ function edUnreach() {
 async function edPlay(fromSave) {
   const bad = edUnreach();
   if (bad.length && (await G.hooks.choose('Mapa ma wyspy bez drogi', `Lądem nie dojdziesz do: ${bad.map(t => t.name).join(', ')}. Bez stoczni i łodzi mogą być nie do zdobycia.`, ['Graj mimo to', 'Wróć do edycji'])) !== 0) { if (fromSave) { at('edytor/mapa'); ED = { tool: 't0' }; G.fog = null; renderHud(); renderPanel(); } return; }
-  ED = null; at('mapa'); G.fog = new Uint8Array(MW * MH); reveal(G); saveGame(SES);
+  ED = null; at('mapa'); G.custom = true; G.fog = new Uint8Array(MW * MH); reveal(G); saveGame(SES);
   setSel(G.heroes.find(h => h.owner === G.me)); renderHud(); renderPanel(); redraw();
   say('Gra na twojej mapie. Kartograf życzy powodzenia.');
 }

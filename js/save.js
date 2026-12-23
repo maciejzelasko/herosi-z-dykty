@@ -14,7 +14,7 @@ export function checkSave(S) {
       && int(S.humans ?? 1, 1, 4) && S.players[S.me ?? 0].human && (S.mission == null || CAMPAIGN[S.mission])
       && S.towns.length > 0 && S.towns.every(t => on(t) && own(t) && FMAP[t.fid] && army(t.garrison) && t.built && t.pool)
       && S.heroes.every(h => on(h) && own(h) && FMAP[h.fid]?.leaders[h.lid || 0] && army(h.army))
-      && S.objects.every(o => on(o) && (!o.guard || army(o.guard.army))) && Array.isArray(S.blockedTiles) && Array.isArray(S.log);
+      && S.objects.every(o => on(o) && (!o.guard || army(o.guard.army))) && (S.hist || []).every(r => r.length === S.players.filter(p => !p.neutral).length && r.every(Number.isFinite)) && Array.isArray(S.blockedTiles) && Array.isArray(S.log);
     return ok ? S : null;
   } catch { return null; }
 }
