@@ -3,12 +3,12 @@
   --accent: #feae34; --good: #63c74d; --bad: #e43b44;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.35 Rubik, 'Pixelify Sans', system-ui, sans-serif; overscroll-behavior: none; }
-h1, h2, h3 { font-family: Rubik, 'Jacquard 12', 'Pixelify Sans', serif; font-weight: 400; margin: 0 0 .3em; color: var(--accent); letter-spacing: .02em; }
-h1 { font-size: clamp(44px, 12vw, 84px); line-height: .9; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.35 Rubik, 'Jersey 20', system-ui, sans-serif; font-size-adjust: 0.52; font-synthesis: style; /* Jersey jest drobny: wyrównanie do wysokości liter Rubika */ overscroll-behavior: none; }
+h1, h2, h3 { font-weight: 400; margin: 0 0 .3em; color: var(--accent); letter-spacing: .02em; }
+h1 { font-family: 'Jacquard 12', 'Jersey 20', serif; font-size-adjust: none; font-size: clamp(44px, 12vw, 84px); line-height: .9; }
 h2 { font-size: 36px; line-height: 1; }
 h3 { font-size: 26px; line-height: 1; }
-button { font: inherit; color: var(--text); background: var(--panel2); border: 2px solid var(--line); border-radius: 0; padding: 6px 10px; min-height: 40px; cursor: pointer; box-shadow: inset -2px -2px 0 #181425; touch-action: manipulation; }
+button { font: inherit; word-spacing: .15em; color: var(--text); background: var(--panel2); border: 2px solid var(--line); border-radius: 0; padding: 6px 10px; min-height: 40px; cursor: pointer; box-shadow: inset -2px -2px 0 #181425; touch-action: manipulation; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
 button:disabled { opacity: .45; cursor: default; }
@@ -26,7 +26,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #fx { image-rendering: auto; }
 footer { background: var(--panel); border-top: 2px solid var(--line); }
 #panel { display: flex; gap: 6px; align-items: center; padding: 4px 6px; flex-wrap: wrap; min-height: 52px; }
-#ticker { padding: 3px 8px 6px; font-size: 14px; color: var(--muted); min-height: 2.6em; max-height: 4.2em; overflow: hidden; }
+#ticker { padding: 3px 8px 6px; font-size: 14px; color: var(--muted); min-height: 2.6em; max-height: 4.2em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
 #ticker div:last-child { color: var(--text); }
 
 .stack { display: flex; flex-direction: column; align-items: center; min-width: 46px; position: relative; font-size: 12px; }

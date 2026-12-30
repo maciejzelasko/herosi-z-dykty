@@ -648,7 +648,7 @@ export const CAMPAIGN = [
   { name: 'Wielka Koalicja', fid: 'euro', size: 'duza', opponents: 3, difficulty: 'trudny', goal: 'podboj', seed: 4409, tune: { start: 1.5, ai: 0.75, army: 2.5, rush: 18 },
     story: 'Wybory totalne: trzech rywali, wielki kraj i dotacje, które trzeba rozdać szybciej, niż przyjdzie audyt. Zdobądź wszystkie stolice. Bruksela patrzy.',
     outro: 'Kraj zjednoczony pod jedną flagą z gwiazdkami. Pierwsza decyzja nowej władzy: norma krzywizny ogórka dla całej mapy. W remizach już szepczą, że tak tego nie zostawią.' },
-  { name: 'Oblężona Remiza', fid: 'front', size: 'mala', opponents: 2, difficulty: 'normalny', goal: 'przetrwaj', days: 35, seed: 5507,
+  { name: 'Oblężona Remiza', fid: 'front', size: 'mala', opponents: 2, difficulty: 'normalny', goal: 'przetrwaj', days: 35, seed: 5507, tune: { start: 1.5, ai: 2.2, army: 0.6, rush: 10 },
     story: 'Dwie partie naraz uznały, że remiza stoi na „ich” terenie. Wójt obiecał odsiecz za pięć tygodni, bo ma urlop. Zamknij bramę, postaw mury i wytrzymaj, aż wróci z Chorwacji.',
     outro: 'Wójt wrócił opalony i pogratulował sam sobie. Remiza stoi, gaśnice puste, honor pełny.' },
   { name: 'Większość Kwalifikowana', fid: 'fem', size: 'srednia', opponents: 2, difficulty: 'trudny', goal: 'miasta', towns: 5, days: 70, seed: 6606,

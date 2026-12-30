@@ -68,9 +68,10 @@ function frame() {
   else if (screen === 'battle' && BT) drawBattle();
 }
 // tekst na warstwie pełnej rozdzielczości, współrzędne w pikselach niskiej rozdzielczości
-function text(s, x, y, { size = 6, color = '#fff', align = 'center', bold = false, box = null } = {}) {
-  fc.font = `${bold ? 600 : 400} ${size}px Rubik, "Pixelify Sans", sans-serif`;
+function text(s, x, y, { size = 6, color = '#fff', align = 'center', bold = false, box = null, fit = false } = {}) {
+  fc.font = `${bold ? 700 : 400} ${/\D/.test(s) ? size * 1.15 : size}px Rubik, "Jersey 20", sans-serif`;
   fc.textAlign = align; fc.textBaseline = 'middle';
+  if (fit) { const m = fc.getTransform(), w = fc.measureText(s).width / 2 + 2; x = Math.max(w - m.e / m.a, Math.min((fx.width - m.e) / m.a - w, x)); } // cały napis na ekranie
   if (box) { const w = fc.measureText(s).width + 2; fc.fillStyle = box; fc.fillRect(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x - 1, y - size / 2 - 0.5, w, size + 1); }
   fc.lineWidth = size / 4; fc.strokeStyle = '#181425'; fc.lineJoin = 'round';
   if (!box) fc.strokeText(s, x, y); // na tle obrys tylko zamazuje cyfry
@@ -557,10 +558,16 @@ function setZoom(z, x, y) { // punkt (x, y) ekranu zostaje w miejscu
 }
 fx.addEventListener('wheel', e => { if (screen !== 'map' || !G) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY); }, { passive: false });
 for (const t of ['pointerup', 'pointercancel']) fx.addEventListener(t, e => { fingers.delete(e.pointerId); if (!fingers.size) pinch = null; });
+function hoverAt(e) {
+  if (screen !== 'battle' || !BT) return;
+  BT.touch = e.pointerType !== 'mouse';
+  const [lx, ly] = localXY(e), h = hexAt(lx - SIDE, ly - TOP), k = h.n <= 1 && h.x >= 0 && h.y >= 0 && h.x < COLS && h.y < ROWS ? h : null; if (k?.x !== BT.hover?.x || k?.y !== BT.hover?.y) { BT.hover = k; dirty = true; } BT.mouse = { lx: lx - SIDE, ly: ly - TOP, n: h.n };
+}
 fx.addEventListener('pointerdown', e => {
   fingers.set(e.pointerId, e);
   if (fingers.size === 2 && screen === 'map') { const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom }; clearTimeout(ptr?.lp); ptr = null; }
   if (pinch) return;
+  hoverAt(e);
   if (e.button === 2) { if (BT?.targeting) { BT.targeting = null; say('Czar anulowany.'); dirty = true; return; } infoAt(e); return; } // prawy przycisk: karta jednostki (jak w Heroes)
   ptr = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, drag: false };
   ptr.lp = setTimeout(() => { if (ptr && !ptr.drag) { ptr.long = true; infoAt(e); } }, 500); // długie przytrzymanie na dotyku
@@ -569,14 +576,14 @@ fx.addEventListener('pointerdown', e => {
 fx.addEventListener('pointermove', e => {
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
   if (pinch) { if (fingers.size === 2) { const [a, b] = [...fingers.values()]; setZoom(pinch.zoom * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2); } return; }
-  if (screen === 'battle' && BT) { const [lx, ly] = localXY(e), h = hexAt(lx - SIDE, ly - TOP), k = h.n <= 1 && h.x >= 0 && h.y >= 0 && h.x < COLS && h.y < ROWS ? h : null; if (k?.x !== BT.hover?.x || k?.y !== BT.hover?.y) { BT.hover = k; dirty = true; } BT.mouse = { lx: lx - SIDE, ly: ly - TOP, n: h.n }; }
+  hoverAt(e);
   if (screen === 'map' && e.pointerType === 'mouse') { const [lx, ly] = localXY(e), x = Math.floor((lx + cam.x) / T), y = Math.floor((ly + cam.y) / T); if (x !== mouseT?.x || y !== mouseT?.y) mouseT = { x, y }; }
   if (!ptr) return;
   const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
   if (Math.abs(dx) + Math.abs(dy) > 8) { ptr.drag = true; clearTimeout(ptr.lp); }
   if (ptr.drag && screen === 'map') { cam.x = ptr.cx - dx / V.css; cam.y = ptr.cy - dy / V.css; clampCam(); dirty = true; }
 });
-fx.addEventListener('pointerleave', () => { mouseT = null; if (BT) { BT.hover = null; dirty = true; } });
+fx.addEventListener('pointerleave', e => { mouseT = null; if (BT && e.pointerType === 'mouse') { BT.hover = null; dirty = true; } });
 fx.addEventListener('pointerup', e => {
   if (!ptr) return;
   clearTimeout(ptr.lp);
@@ -1071,7 +1078,7 @@ function interactiveBattle(b, hs, cfg, duel) {
   });
 }
 const humanTurn = () => BT && BT.b.active && BT.b.active.side === BT.hs && !BT.auto && BT.wait;
-function doAction(a) { if (humanTurn()) BT.wait(a); }
+function doAction(a) { if (!humanTurn()) return; BT.armed = null; if (BT.touch) BT.hover = null; BT.wait(a); }
 
 function renderDeployPanel() {
   const p = $('#panel'); p.innerHTML = '<div class="unitinfo grow">Faza taktyki: zamieniaj i przestawiaj swoje oddziały w podświetlonym obszarze.</div>';
@@ -1120,7 +1127,7 @@ function spellBook() {
   modal(`<h2>📖 Księga czarów</h2><p class="muted">${esc(sd.hero.name)} · mana ${sd.mana} · moc ${P} · jeden czar na rundę</p><div class="list">${sd.hero.spells.filter(id => !SPELLN[id].adv).map(id => { const sp = SPELLN[id]; return `<button class="li" data-a="${id}" style="text-align:left" ${canCast(b, BT.hs, id) ? '' : 'disabled'}><b>${esc(sp.name)}</b> <span class="tag">poz. ${sp.level}</span> <span class="muted">${sp.cost} many</span><span class="unitinfo">${esc(sp.desc)}</span></button>`; }).join('')}</div><div class="row"><span class="sep"></span><button data-a="x">Zamknij</button></div>`, a => {
     closeModal(); if (a === 'x' || !SPELLN[a]) return;
     if (SPELLN[a].target === 'none') return doAction({ type: 'spell', spell: a });
-    BT.targeting = a; say(`${SPELLN[a].name}: wskaż ${SPELLN[a].target === 'enemy' ? 'wrogi' : SPELLN[a].target === 'any' ? 'dowolny' : 'swój'} oddział (prawy przycisk anuluje).`); dirty = true;
+    BT.targeting = a; say(`${SPELLN[a].name}: wskaż ${SPELLN[a].target === 'enemy' ? 'wrogi' : SPELLN[a].target === 'any' ? 'dowolny' : 'swój'} oddział (${BT.touch ? 'puste pole' : 'prawy przycisk'} anuluje).`); dirty = true;
   });
 }
 function confirmFlee(kind) {
@@ -1133,6 +1140,14 @@ function strikeFrom(b, s, t, R, { lx, ly, n }) {
   const far = o => { const v = vis(o.x, o.y); return Math.hypot(v.x * T + 16 - lx, v.y * T + 16 - ly) + (n < 0.35 ? o.d * 40 : 0); };
   return attackSpots(b, s, t, R).map(o => ({ ...o, far: far(o) })).sort((a, c) => a.far - c.far)[0];
 }
+// dotyk nie ma kursora: pierwsze stuknięcie pokazuje podgląd ciosu, drugie w ten sam cel go wykonuje (jak na mapie)
+function armed(t, lx, ly, from) {
+  if (!BT.touch) return { from };
+  const a = BT.armed;
+  if (a && a.id === t.id && a.spell === BT.targeting && (a.from?.x === from?.x && a.from?.y === from?.y || Math.hypot(a.lx - lx, a.ly - ly) * V.css < 12)) return a;
+  BT.armed = { id: t.id, spell: BT.targeting, lx, ly, from }; say(`${t.u.name}: stuknij ponownie, aby ${BT.targeting ? 'rzucić czar' : 'zaatakować'}.`); dirty = true;
+  return null;
+}
 function battleTap(lx, ly) {
   if (BT?.deploy) { const h = hexAt(lx, ly); if (h.n <= 1.1) deployTap(h); return; }
   if (!humanTurn()) return;
@@ -1140,14 +1155,16 @@ function battleTap(lx, ly) {
   const b = BT.b, s = b.active, tx = h.x, ty = h.y;
   if (BT.targeting) { // celowanie czarem
     const sp = SPELLN[BT.targeting], t = stackAt(b, tx, ty);
-    if (t && (sp.target === 'any' || (sp.target === 'enemy') === (t.side !== s.side)) && !(t.side !== s.side && t.u.sp.immune)) { BT.targeting = null; return doAction({ type: 'spell', spell: sp.id, target: t.id }); }
+    if (!t && BT.touch) { BT.targeting = null; say('Czar anulowany.'); dirty = true; return; }
+    if (t && (sp.target === 'any' || (sp.target === 'enemy') === (t.side !== s.side)) && !(t.side !== s.side && t.u.sp.immune)) { if (!armed(t, lx, ly)) return; BT.targeting = null; return doAction({ type: 'spell', spell: sp.id, target: t.id }); }
     say(t?.u.sp.immune ? 'Ten oddział jest odporny na czary.' : 'Zły cel. Wskaż właściwy oddział.'); return;
   }
   const R = reach(b, s), t = stackAt(b, tx, ty);
   if (t && t.side !== s.side) {
-    if (canShoot(b, s)) return doAction({ type: 'shoot', target: t.id });
-    const from = strikeFrom(b, s, t, R, { lx, ly, n: h.n });
-    if (!from) { say('Za daleko! Nawet na hulajnodze.'); return; }
+    if (canShoot(b, s)) return armed(t, lx, ly) && doAction({ type: 'shoot', target: t.id });
+    const spot = strikeFrom(b, s, t, R, { lx, ly, n: h.n });
+    if (!spot) { say('Za daleko! Nawet na hulajnodze.'); return; }
+    const from = armed(t, lx, ly, spot)?.from; if (!from) return;
     return doAction({ type: 'attack', target: t.id, from: { x: from.x, y: from.y } });
   }
   const w = wallAt(b, tx, ty);
@@ -1366,9 +1383,9 @@ function drawBattle() {
         else if (!ranged) line2 += ' · bez odwetu';
       }
     }
-    text(`${hv.u.name} ×${hv.count}`, x, y, { size: ts, color: hv.side === BT.hs ? '#9be8ff' : '#ffb0b0', box: '#181425ee', bold: true });
-    if (line2) text(line2, x, y + ts * 1.25, { size: ts * 0.9, color: PAL.yellow, box: '#181425ee' });
-    text('prawy przycisk: szczegóły', x, y - ts * 1.15, { size: ts * 0.75, color: PAL.lgray, box: '#181425cc' });
+    text(`${hv.u.name} ×${hv.count}`, x, y, { size: ts, color: hv.side === BT.hs ? '#9be8ff' : '#ffb0b0', box: '#181425ee', bold: true, fit: true });
+    if (line2) text(line2, x, y + ts * 1.25, { size: ts * 0.9, color: PAL.yellow, box: '#181425ee', fit: true });
+    text(BT.touch ? 'przytrzymaj: szczegóły' : 'prawy przycisk: szczegóły', x, y - ts * 1.15, { size: ts * 0.75, color: PAL.lgray, box: '#181425cc' });
   }
   if (b.walls) for (const w of b.walls.segs) if (w.hp > 0) { const v = vis(b.walls.x, w.y), x = v.x * T, y = v.y * T; fc.fillStyle = '#181425'; fc.fillRect(x + 3, y + 1, T - 6, 3.5); fc.fillStyle = PAL.lgray; fc.fillRect(x + 3.5, y + 1.5, (T - 7) * w.hp / w.max, 2.5); }
   if (BT.flash?.text) { const ts = Math.max(16, minPx(30)); text(BT.flash.text, (V.lw - 2 * SIDE) / 2, (V.lh - TOP) / 2 - 20, { size: ts, color: BT.flash.color === 'yellow' ? PAL.yellow : '#ffb0b0', box: '#181425dd', bold: true }); }
