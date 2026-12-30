@@ -3,7 +3,7 @@ import { mulberry } from './battle.js';
 import { BUILDINGS, ECON, FMAP, MACHINES, MARKET, PAL, RES as RESOURCES, UNITS, UPG, buildingDesc, buildingName, pick, resText, specText, unitCost, unitRes } from './data.js';
 import { dwellingSprite, guildSprite, marketSprite, smithSprite, specialSprite, townView, unitSprite } from './gfx.js';
 import { $, G, at, bindSlots, closeModal, esc, iconHTML, leaderCards, modal, rankingHTML, redraw, renderHud, renderPanel, say, sceneCache, sel, setSel, resetSlots, slotsHTML, tune } from './main.js';
-import { MAXH, build, buildCost, canBuild, heroInTown, income, missingReq, missingRes, passable, recruit, reveal, spawnHero, thingAt, upgCost, upgradeStack, weeklyGrowth } from './map.js';
+import { MAXH, build, buildCost, buyMissing, canBuild, heroInTown, income, missingReq, missingRes, passable, recruit, reveal, spawnHero, thingAt, topUp, upgCost, upgradeStack, weeklyGrowth } from './map.js';
 import { sfx } from './sfx.js';
 
 export let inTown = null; // frakcja otwartego miasta: gra jej motyw
@@ -19,7 +19,10 @@ export function townScreen(t, v) {
     const thumb = id => { const k = 'th' + f.id + id + color; if (!sceneCache.has(k)) { const b = B(id); sceneCache.set(k, (b.tier ? dwellingSprite(f, b.tier) : b.upgOf ? dwellingSprite(f, +b.upgOf[1], 1, true) : id.startsWith('guild') ? guildSprite(f, +id[5]) : id === 'market' ? marketSprite() : id === 'smith' ? smithSprite() : specialSprite(f, id, color)).toDataURL()); } return sceneCache.get(k); };
     const status = b => t.built[b.id] ? ['✔ zbudowano', 'good'] : missingReq(t, b).length ? ['Wymaga: ' + missingReq(t, b).map(r => buildingName(f, B(r))).join(', '), 'bad'] : t.builtToday ? ['Dziś już budowano', 'bad'] : p.gold < buildCost(G, b) ? ['Za mało złota', 'bad'] : missingRes(p, b.res).length ? ['Brak: ' + missingRes(p, b.res).join(', '), 'bad'] : ['Można budować', 'good'];
     const costTxt = b => `${buildCost(G, b)} zł ${resText(b.res)}`;
-    const buildCard = b => { const [st, cls] = status(b); return `<div class="bcard ${t.built[b.id] ? 'done' : ''}" data-a="v:${b.id}"><img src="${thumb(b.id)}" alt=""><b>${esc(buildingName(f, b))}</b><span class="muted">${costTxt(b)}</span>${canBuild(G, t, b) ? `<button class="main" data-a="b:${b.id}">Buduj</button>` : `<span class="${cls}">${esc(st)}</span>`}</div>`; };
+    const topBtn = b => { const c = topUp(G, t, b); return c ? `<button data-a="top:${b.id}">Dokup za ${c} zł i buduj</button>` : ''; };
+    // najpierw to, co można postawić dziś, potem czego brakuje, na końcu gotowe
+    const rank = b => t.built[b.id] ? 3 : missingReq(t, b).length ? 2 : canBuild(G, t, b) ? 0 : 1;
+    const buildCard = b => { const [st, cls] = status(b); return `<div class="bcard ${t.built[b.id] ? 'done' : ''}" data-a="v:${b.id}"><img src="${thumb(b.id)}" alt=""><b>${esc(buildingName(f, b))}</b><span class="muted">${costTxt(b)}</span>${canBuild(G, t, b) ? `<button class="main" data-a="b:${b.id}">Buduj</button>` : `<span class="${cls}">${esc(st)}</span>${topBtn(b)}`}</div>`; };
     const maxBuy = u => Math.min(t.pool[u.base || u.id] || 0, Math.floor(p.gold / unitCost(u)), ...Object.entries(unitRes(u)).map(([k, c]) => Math.floor((p.res[k] || 0) / c)));
     // suwak z liczbą i przycisk kupna
     const buyBox = u => { const c = unitCost(u), n = t.pool[u.base || u.id] || 0, m = maxBuy(u); return `<div class="buy"><span class="muted">${c} zł ${resText(unitRes(u))} · dostępnych <b>${n}</b> · +${weeklyGrowth(t, u)}/tydz.</span>
@@ -32,12 +35,12 @@ export function townScreen(t, v) {
     const RUMORS = ['W Barze Mlecznym mówią, że kopalnie Orlentu da się przejąć bez przetargu.', 'Podobno Komornik krąży po lasach i zajmuje nawet grzyby.', 'Kelnerka szepcze: „Bóbr Budowlaniec przegryzł już trzy mury obronne”.', 'Ktoś przy stoliku twierdzi, że gołębie pracują dla obcego wywiadu.', 'Pierogi dziś ruskie. Polityka też trochę.'];
     const sub = () => {
       if (view === 'main') return `<p class="muted"><b>Zamek</b> przy bramie: kupno jednostek. <b>Ratusz</b>: budowanie. Inne budynki i puste place też można stuknąć.</p>`;
-      if (view === 'hall') return `<h3>Ratusz — budowa <span class="muted" style="font-size:16px">(jedna dziennie)</span></h3><div class="bgrid">${BUILDINGS.map(buildCard).join('')}</div>`;
+      if (view === 'hall') return `<h3>Ratusz — budowa <span class="muted" style="font-size:16px">(jedna dziennie)</span></h3><div class="bgrid">${[...BUILDINGS].sort((a, b) => rank(a) - rank(b)).map(buildCard).join('')}</div>`;
       if (view === 'castle') { const all = f.units.map((u, i) => t.built['d' + (i + 1)] && maxBuy(t.built['u' + (i + 1)] ? UNITS[UPG[u.id]] : u)).some(Boolean), h = heroInTown(G, t);
         return `<div class="row"><h3 class="grow">Zamek: werbunek</h3><span class="muted">Trafią do: ${h?.owner === t.owner ? esc(h.name) : 'garnizonu'}</span><button data-a="all" ${all ? '' : 'disabled'}>Kup wszystko</button></div><div class="ugrid">${f.units.map(unitTile).join('')}</div>`; }
       const b = B(view), [st, cls] = status(b), tier = b.tier;
       let html = `<div class="row"><img class="bimg" src="${thumb(b.id)}" alt=""><div class="grow"><h3>${esc(buildingName(f, b))}</h3><div class="unitinfo">${esc(buildingDesc(f, b))}</div>
-        ${t.built[b.id] ? '' : `<p><span class="${cls}">${esc(st)}</span> · koszt ${costTxt(b)}</p><button class="main" data-a="b:${b.id}" ${canBuild(G, t, b) ? '' : 'disabled'}>Buduj</button>`}</div></div>`;
+        ${t.built[b.id] ? '' : `<p><span class="${cls}">${esc(st)}</span> · koszt ${costTxt(b)}</p><button class="main" data-a="b:${b.id}" ${canBuild(G, t, b) ? '' : 'disabled'}>Buduj</button> ${topBtn(b)}`}</div></div>`;
       if (tier && t.built[b.id]) {
         const base = f.units[tier - 1], ub = B('u' + tier), [ust, ucls] = status(ub);
         html += recruitRow(base);
@@ -87,7 +90,7 @@ export function townScreen(t, v) {
       if (k === 'buyu') hire(UNITS[id], +el.previousElementSibling.value);
       if (k === 'all') for (const [i, u] of [...f.units.entries()].reverse()) { const q = t.built['u' + (i + 1)] ? UNITS[UPG[u.id]] : u; if (t.built['d' + (i + 1)] && maxBuy(q)) hire(q, 9999); } // najpierw najsilniejsi
       if (k === 'v') { view = id; note = id === 'main' ? '' : title(id); }
-      if (k === 'b' && build(G, t, B(id))) { sfx('build'); note = buildingName(f, B(id)) + ': ' + pick(['budowa zakończona przed terminem. Podejrzane.', 'przecięto wstęgę nożyczkami z dotacji.', 'gotowe! Wykonawca już wysłał fakturę korygującą.']); say(note); if (view === 'hall') view = 'main'; } // nowy budynek od razu widać w panoramie
+      if ((k === 'b' || (k === 'top' && buyMissing(G, t, B(id)))) && build(G, t, B(id))) { sfx('build'); note = buildingName(f, B(id)) + ': ' + pick(['budowa zakończona przed terminem. Podejrzane.', 'przecięto wstęgę nożyczkami z dotacji.', 'gotowe! Wykonawca już wysłał fakturę korygującą.']); say(note); if (view === 'hall') view = 'main'; } // nowy budynek od razu widać w panoramie
       if (k === 'mach') { const h = heroInTown(G, t), m = MACHINES[id]; if (h && m && p.gold >= m.cost && !h.machines?.[id]) { p.gold -= m.cost; (h.machines ||= {})[id] = true; sfx('build'); } }
       if (k === 'sell' || k === 'buy') { const n = +a.split(':')[2], [sp, bp] = MARKET[id]; if (k === 'sell' && p.res[id] >= n) { p.res[id] -= n; p.gold += n * sp; } if (k === 'buy' && p.gold >= n * bp) { p.gold -= n * bp; p.res[id] += n; } }
       if (k === 'up') { const h = heroInTown(G, t), arm = id === 'h' ? h?.army : t.garrison; if (arm) upgradeStack(G, t, arm, +a.split(':')[2]); }

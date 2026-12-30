@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as M from '../js/map.js';
 import { checkSave } from '../js/save.js';
 import { score, title, addFame, readFame, FAME } from '../js/score.js';
-import { CAMPAIGN, DILEMMAS, FMAP, GOALS } from '../js/data.js';
+import { BUILDINGS, CAMPAIGN, DILEMMAS, FMAP, GOALS } from '../js/data.js';
 
 const save = G => ({ ...JSON.parse(JSON.stringify({ ...G, hooks: undefined, r: undefined, tiles: [...G.tiles], fog: [...G.fog], fogs: G.fogs && Object.fromEntries(Object.entries(G.fogs).map(([k, f]) => [k, [...f]])), blockedTiles: [...G.blockedTiles] })) });
 const two = o => M.newGame({ humanFid: 'kod', rivals: [{ fid: 'fem', lid: 2 }], opponents: 1, seed: 5, size: 'mala', ...o });
@@ -88,4 +88,13 @@ test('skrzynia: złoto albo doświadczenie', async () => {
     G.hooks = { choose: async () => pick }; await M.interact(G, h, { kind: 'obj', obj: o });
     assert.equal(p.gold - g, pick ? 0 : 1000); assert.equal(h.xp, pick ? 750 : 0); assert.ok(!G.objects.includes(o));
   }
+});
+
+test('bazar dokupuje dokładnie tyle surowców, ile brakuje do budowy', () => {
+  const G = M.newGame({ humanFid: 'kod', opponents: 1, seed: 9, size: 'mala' }), p = G.players[0], t = G.towns.find(t => t.owner === 0), b = BUILDINGS.find(b => b.id === 'd4');
+  Object.assign(t.built, { d1: 1, d2: 1, d3: 1 }); t.builtToday = false; p.res = { beton: 4, paliwo: 3, lajki: 0 }; p.gold = 4199; // brakuje 6 betonu po 200 zł, budynek kosztuje 3000
+  assert.equal(M.topUp(G, t, b), 0); t.built.market = 1;
+  assert.equal(M.topUp(G, t, b), 0); p.gold = 4200;
+  assert.equal(M.topUp(G, t, b), 1200); assert.ok(M.buyMissing(G, t, b) && M.build(G, t, b));
+  assert.deepEqual([p.gold, p.res], [0, { beton: 0, paliwo: 0, lajki: 0 }]);
 });

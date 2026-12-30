@@ -54,6 +54,7 @@ Mapa: spacja lub E (koniec dnia), H (następny bohater), M (marsz po wyznaczonej
 - wydarzenia tygodnia i dylematy: czwartego dnia tygodnia ktoś dzwoni z propozycją (`DILEMMAS` w `js/data.js`)
 - bandy stają do bitwy w 2–4 oddziałach; w bitwie kursor na wrogu pokazuje jego zasięg, pole twojego ciosu, straty i odwet, a na telefonie robi to pierwsze stuknięcie (drugie atakuje)
 - na mapie kursor podaje ocenę zagrożenia dla wybranego bohatera, skrzynia daje wybór: złoto albo doświadczenie, a koniec dnia przypomina o bohaterze, który się nie ruszył
+- Ratusz pokazuje najpierw to, co można dziś zbudować, i ile czego brakuje; z Bazarem brakujące surowce dokupuje się jednym przyciskiem, komputerowy rywal też tak robi
 - przed bitwą sondaż szans (do 15 próbnych rozgrywek), a po szybkiej bitwie z komputerem można ją rozegrać od nowa ręcznie
 - koniec gry: wykres siły wojsk dzień po dniu, punkty z tytułem i Galeria sław (`js/ending.js`, `js/score.js`)
 

@@ -1,5 +1,5 @@
 // Mapa przygody: generowanie, tury, ekonomia, AI mapy. Bitwy przez hak G.hooks.battle (UI albo auto).
-import { SKILLS, SIZES, GRAAL, DIFF, UPG, FACTIONS, FMAP, UNITS, NEUTRAL, ECON, BUILDINGS, MINES, WEEKS, DILEMMAS, MSG, AGENCY, RES, RESN, SITES, SPELLS, ARTS, artById, artText, unitRes, pick, fmt, unitCost } from './data.js';
+import { SKILLS, SIZES, GRAAL, DIFF, UPG, FACTIONS, FMAP, UNITS, NEUTRAL, ECON, BUILDINGS, MINES, WEEKS, DILEMMAS, MSG, AGENCY, RES, RESN, SITES, SPELLS, ARTS, MARKET, artById, artText, unitRes, pick, fmt, unitCost } from './data.js';
 import { mulberry, unitStats } from './battle.js';
 import { buyArmy } from './balance.js';
 import { makeLayout } from './layout.js';
@@ -287,7 +287,8 @@ export function learnSpells(G, h, t) {
 }
 // surowce: płaci się złotem i surowcami
 export const hasRes = (p, c) => Object.entries(c || {}).every(([k, n]) => (p.res[k] || 0) >= n);
-export const missingRes = (p, c) => Object.entries(c || {}).filter(([k, n]) => (p.res[k] || 0) < n).map(([k]) => RESN[k].name);
+const lacking = (p, c) => Object.entries(c || {}).map(([k, n]) => [k, n - (p.res[k] || 0)]).filter(([, n]) => n > 0);
+export const missingRes = (p, c) => lacking(p, c).map(([k, n]) => `${n}${RESN[k].icon}`);
 const payRes = (p, c, mul = 1) => { for (const [k, n] of Object.entries(c || {})) p.res[k] -= n * mul; };
 export const buildCost = (G, b) => Math.round(b.cost * (G.week?.id === 'ustawa' ? 0.75 : 1));
 export function resIncome(G, p) {
@@ -372,6 +373,16 @@ export function canBuild(G, t, b) {
   if (b.req.some(r => !t.built[r])) return false;
   const p = G.players[t.owner];
   return p.gold >= buildCost(G, b) && hasRes(p, b.res);
+}
+// bazar: ile kosztuje dokupienie surowców brakujących do budowy (0 = nie trzeba albo się nie da)
+export function topUp(G, t, b) {
+  const p = G.players[t.owner], cost = lacking(p, b.res).reduce((v, [k, n]) => v + n * MARKET[k][1], 0);
+  return cost && t.built.market && !t.built[b.id] && !t.builtToday && !missingReq(t, b).length && p.gold >= cost + buildCost(G, b) ? cost : 0;
+}
+export function buyMissing(G, t, b) {
+  const p = G.players[t.owner], cost = topUp(G, t, b); if (!cost) return false;
+  for (const [k, n] of lacking(p, b.res)) p.res[k] = (p.res[k] || 0) + n;
+  p.gold -= cost; return true;
 }
 export function build(G, t, b) {
   if (!canBuild(G, t, b)) return false;
@@ -710,10 +721,11 @@ export function townDefense(G, t) {
   return (g + (inside ? armyValue(inside.army) : 0)) * (t.built.walls ? 1.6 : 1);
 }
 function aiTown(G, p, t, recruitNow) {
-  const order = ['d2', 'hall2', 'd3', 'guild1', 'smith', 'u1', 'horde', 'u2', 'd4', 'bank', 'u3', 'guild2', 'walls', 'hall3', 'walls2', 'u4', 'd5', 'd6', 'u5', 'guild3', 'u6'];
+  const order = ['d2', 'hall2', 'd3', 'guild1', 'smith', 'u1', 'market', 'horde', 'u2', 'd4', 'bank', 'u3', 'guild2', 'walls', 'hall3', 'walls2', 'u4', 'd5', 'd6', 'u5', 'guild3', 'u6'];
   for (const id of order) {
     const b = BUILDINGS.find(x => x.id === id);
     if (id === 'walls' && G.day < 10) continue;
+    const extra = topUp(G, t, b); if (extra && p.gold >= extra + buildCost(G, b) + 3000) buyMissing(G, t, b); // nadwyżkę złota zamienia na brakujący beton
     if (canBuild(G, t, b)) { build(G, t, b); break; }
   }
   if (recruitNow) {

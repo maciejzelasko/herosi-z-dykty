@@ -704,16 +704,18 @@ function infoAt(e) {
     else if (th?.kind === 'hero') unitCard(null, { hero: o });
   }
 }
+// nazwa i działanie obok siebie: dymków „title” nie widać na telefonie
+const tip = (name, txt) => `<span class="hskill"><b>${esc(name)}</b> ${esc(txt)}</span>`;
 function unitCard(u, o = {}) {
   if (o.hero) {
     const h = o.hero, f = FMAP[h.fid], L = f.leaders[h.lid || 0];
     modal(`<div class="row">${iconHTML(heroPortrait(f, h.lid || 0), 96)}<div class="grow"><h2 style="color:${f.color}">${esc(h.name)}</h2><span class="muted">${esc(f.name)} · poz. ${h.level} · doświadczenie ${h.xp}/${h.level * 1000}</span>
       <div class="unitinfo">Atak <b>${h.att}</b> · Obrona <b>${h.def}</b> · Moc czarów <b>${h.power || 1}</b> · Mana <b>${h.mana || 0}/${h.maxMana || 0}</b> · Morale <b>${h.morale || 0}</b> · Szczęście <b>${h.luck || 0}</b> · Ruch <b>${Math.floor(h.mp)}/${h.mpMax}</b></div>
       <p><span class="tag" style="color:${f.color}">${esc(L.abilityName)}</span> ${esc(abilityText(L))}</p></div></div><div class="row">${armyHTML(h.army, 48)}</div>
-      <h3>Czary</h3><p>${(h.spells || []).map(id => `<span class="tag" title="${esc(SPELLN[id].desc)}">${esc(SPELLN[id].name)} (${SPELLN[id].cost})</span>`).join(' ') || '<span class="muted">brak — zbuduj Sztab Wyborczy i odwiedź miasto</span>'}</p>
-      <h3>Umiejętności</h3><p>${Object.entries(h.skills || {}).map(([id, l]) => `<span class="tag" title="${esc(SKILLN[id].txt(l))}">${esc(SKILLN[id].name)} (${SKILL_LV[l]})</span>`).join(' ') || '<span class="muted">brak</span>'}</p>
-      ${Object.keys(h.machines || {}).length ? `<h3>Machiny</h3><p>${Object.keys(h.machines).map(k => `<span class="tag" title="${esc(MACHINES[k].desc)}">${esc(MACHINES[k].name)}</span>`).join(' ')}</p>` : ''}
-      <h3>Artefakty</h3><p>${(h.arts || []).map(id => { const a = artById(id); return `<span class="tag" title="${esc(artText(a))}">${esc(a.name)}</span>`; }).join(' ') || '<span class="muted">brak — szukaj ich na mapie</span>'}</p>
+      <h3>Czary</h3><p>${(h.spells || []).map(id => tip(`${SPELLN[id].name} (${SPELLN[id].cost})`, SPELLN[id].desc)).join('') || '<span class="muted">brak — zbuduj Sztab Wyborczy i odwiedź miasto</span>'}</p>
+      <h3>Umiejętności</h3><p>${Object.entries(h.skills || {}).map(([id, l]) => tip(`${SKILLN[id].name} (${SKILL_LV[l]})`, SKILLN[id].txt(l))).join('') || '<span class="muted">brak</span>'}</p>
+      ${Object.keys(h.machines || {}).length ? `<h3>Machiny</h3><p>${Object.keys(h.machines).map(k => tip(MACHINES[k].name, MACHINES[k].desc)).join('')}</p>` : ''}
+      <h3>Artefakty</h3><p>${(h.arts || []).map(id => tip(artById(id).name, artText(artById(id)))).join('') || '<span class="muted">brak — szukaj ich na mapie</span>'}</p>
       <div class="row">${h.owner === G.me && G.heroes.includes(h) ? '<button data-a="fire">Zwolnij</button>' : ''}<span class="sep"></span><button class="main" data-a="x">Zamknij</button></div>`, a => {
         if (a === 'fire') {
           G.hooks.choose('Zwolnić bohatera?', `${h.name} odejdzie razem z całą armią i artefaktami.`, ['Anuluj', 'Zwolnij']).then(k => {
